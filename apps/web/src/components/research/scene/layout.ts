@@ -13,6 +13,13 @@ export function carrierPosition(carrier: Carrier, state: ResearchSnapshot): Poin
         const index = siblings.findIndex(c => c.id === carrier.id);
         return [zone.entry_m + index % 4 * 1.15, 1.1, -1.75 - Math.floor(index / 4) * 1.1];
     }
+    if (carrier.state === 'PACKING') {
+        const stationIndex = Math.max(0, state.packing.findIndex(p => p.order_id === carrier.order_id));
+        const station = packingPosition(state, stationIndex);
+        const siblings = state.carriers.filter(c => c.order_id === carrier.order_id && c.state === 'PACKING');
+        const index = Math.max(0, siblings.findIndex(c => c.id === carrier.id));
+        return [station[0] - .7 + (index % 2) * 1.4, 1.15, station[2] - .45 + Math.floor(index / 2) * .9];
+    }
     if (carrier.state === 'CONSUMED') {
         const index = Math.max(0, state.packages.slice(-24).findIndex(p => p.order_id === carrier.order_id));
         return dispatchSlot(state, index);

@@ -1,0 +1,193 @@
+{
+  "protocol_version": "1.0.0",
+  "status": "FROZEN_PRE_EVALUATION",
+  "frozen_at": "2026-11-28",
+  "final_test_seeds_accessed": false,
+  "calibration_evidence_doc": "docs/PILOT_STUDY.md",
+  "protocol_doc": "docs/FROZEN_PROTOCOL.md",
+  "seed_partitions": {
+    "predictor_calibration_seeds": [9001, 9002, 9003, 9004, 9005, 9006, 9007, 9008, 9009, 9010],
+    "pilot_calibration_seeds": [8001, 8002, 8003, 8004, 8005],
+    "final_external_seeds": [
+      1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010,
+      1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018, 1019, 1020,
+      1021, 1022, 1023, 1024, 1025, 1026, 1027, 1028, 1029, 1030
+    ],
+    "primary_algorithm_seed": 7,
+    "stability_algorithm_seeds": [7, 19, 31],
+    "wall_clock_sensitivity_seeds": [1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010]
+  },
+  "frozen_parameters": {
+    "predictor": "historical",
+    "historical_prior_weight": 3.0,
+    "search_budget": 12,
+    "gwo_population_size": 4,
+    "local_search_variant": "latin_square_neighborhood_ls",
+    "local_search_dedup_retries": 6,
+    "planning_horizon_s": 120.0,
+    "replan_s": 15.0,
+    "commitment_s": 2.0,
+    "completion_rule": "fifo",
+    "primary_time_limit_ms": null,
+    "wall_clock_sensitivity_time_limit_ms": 60.0,
+    "wall_clock_sensitivity_budget_cap": 48
+  },
+  "policies": [
+    {"id": "fifo", "code": "B1", "uses_search": false},
+    {"id": "order_aware", "code": "B2", "uses_search": false},
+    {"id": "gwo_conveyor", "code": "B3", "uses_search": true},
+    {"id": "local_search", "code": "B4", "uses_search": true},
+    {"id": "gwo_integrated", "code": "P1", "uses_search": true}
+  ],
+  "scenarios": {
+    "low_load": {
+      "regime": "low_workload",
+      "group": "workload_ladder",
+      "file": "experiments/scenarios/low_load.json",
+      "sha256": "a68c862428d6f7731940f41d6f808e6618b03d761c2bcfc96c89db520f9984ef"
+    },
+    "medium_load": {
+      "regime": "medium_workload",
+      "group": "workload_ladder",
+      "file": "experiments/scenarios/medium_load.json",
+      "sha256": "18db8ab46e1ddbc626fcf35bc1970c1df057a720a4f43fef4474a490bde73ba6"
+    },
+    "near_capacity": {
+      "regime": "near_capacity_workload",
+      "group": "workload_ladder",
+      "file": "experiments/scenarios/near_capacity.json",
+      "sha256": "06a0826ec77fea743811a3fab410e2774c2bc455160460e42932ef38c18ac4b5"
+    },
+    "balanced": {
+      "regime": "balanced_zone_demand",
+      "group": "zone_and_order_structure",
+      "file": "experiments/scenarios/balanced.json",
+      "sha256": "df41132747ec3293bc73d283f54c1f6d628ded2f1affa3294bf25d9deb3f3d1c"
+    },
+    "hot_zone": {
+      "regime": "single_zone_concentrated_demand",
+      "group": "zone_and_order_structure",
+      "file": "experiments/scenarios/hot_zone.json",
+      "sha256": "8e60ed8c0f7bfd73d1e81d92c34942b51a0a0a109ead6d90c690b0bcd4f5a512"
+    },
+    "single_zone_orders": {
+      "regime": "single_zone_orders",
+      "group": "zone_and_order_structure",
+      "file": "experiments/scenarios/single_zone_orders.json",
+      "sha256": "b3b63c75a3f2fbce4ccaa510c9912d684f280d0bfa31be36a0f78c7f787e76c0"
+    },
+    "multi_zone": {
+      "regime": "multi_zone_orders",
+      "group": "zone_and_order_structure",
+      "file": "experiments/scenarios/multi_zone.json",
+      "sha256": "9935cc90c2c4bef8467235bc693840bc34c7e6055815efb16f9bef7acdae9461"
+    },
+    "limited_buffer": {
+      "regime": "limited_buffer_capacity",
+      "group": "capacity_and_process_sensitivity",
+      "file": "experiments/scenarios/limited_buffer.json",
+      "sha256": "703c230f35a479d0a8a55b7cc2fd5a481a1f09a69cd3e03fdabfa9612b5831d7"
+    },
+    "slow_packing": {
+      "regime": "slow_packing",
+      "group": "capacity_and_process_sensitivity",
+      "file": "experiments/scenarios/slow_packing.json",
+      "sha256": "78f6f1c1ed5f2c5dca4311a624df8028174f8f8a700833494211c3aa026e9d76"
+    },
+    "preparation_uncertainty": {
+      "regime": "preparation_uncertainty",
+      "group": "uncertainty_and_interruptions",
+      "file": "experiments/scenarios/preparation_uncertainty.json",
+      "sha256": "92067be9f0b91a5a9fc6871e5f7b07191f905842d7c486d787c258996f28558f"
+    },
+    "robot_failure": {
+      "regime": "robot_failure",
+      "group": "uncertainty_and_interruptions",
+      "file": "experiments/scenarios/robot_failure.json",
+      "sha256": "ecd63158196e5e0977831152e91eeabd134f43d0179a0f118996180b97561dc9"
+    },
+    "belt_stop": {
+      "regime": "conveyor_interruption",
+      "group": "uncertainty_and_interruptions",
+      "file": "experiments/scenarios/belt_stop.json",
+      "sha256": "5e22fee18447ace63961a06502bfe180058a40953c6fed133aacbf88d04cd5bd"
+    },
+    "packing_outage": {
+      "regime": "packing_failure",
+      "group": "uncertainty_and_interruptions",
+      "file": "experiments/scenarios/packing_outage.json",
+      "sha256": "18d536df7902a1e6ab0aad58e628c797a299ffad6ae9d71d5e72b8e42b6edea4"
+    }
+  },
+  "staged_experiment_groups": {
+    "group_a_primary_benchmark": {
+      "description": "Primary 30-seed paired comparison of B1-P1 across all 13 operational regimes under equal deterministic candidate budget.",
+      "scenarios": [
+        "low_load", "medium_load", "near_capacity",
+        "balanced", "hot_zone", "single_zone_orders", "multi_zone",
+        "limited_buffer", "slow_packing",
+        "preparation_uncertainty", "robot_failure", "belt_stop", "packing_outage"
+      ],
+      "policies": ["fifo", "order_aware", "gwo_conveyor", "local_search", "gwo_integrated"],
+      "interruption_mode": "replanning",
+      "external_seeds": "1001..1030",
+      "algorithm_seed": 7,
+      "search_budget": 12,
+      "population_size": 4,
+      "time_limit_ms": null,
+      "planned_runs": 1950
+    },
+    "group_b_h3_interruption_modes": {
+      "description": "Hypothesis H3 comparison: P1 simple_repair paired directly against Group A P1 replanning across all 4 uncertainty/interruption regimes.",
+      "scenarios": ["preparation_uncertainty", "robot_failure", "belt_stop", "packing_outage"],
+      "policies": ["gwo_integrated"],
+      "interruption_mode": "simple_repair",
+      "external_seeds": "1001..1030",
+      "algorithm_seed": 7,
+      "search_budget": 12,
+      "population_size": 4,
+      "time_limit_ms": null,
+      "planned_runs": 120
+    },
+    "group_c_algorithm_seed_stability": {
+      "description": "Internal stochastic stability check across 2 extra algorithm seeds (19, 31) on 3 core regimes (paired with seed 7 from Group A).",
+      "scenarios": ["medium_load", "hot_zone", "multi_zone"],
+      "policies": ["gwo_conveyor", "local_search", "gwo_integrated"],
+      "interruption_mode": "replanning",
+      "external_seeds": "1001..1030",
+      "algorithm_seeds": [19, 31],
+      "search_budget": 12,
+      "population_size": 4,
+      "time_limit_ms": null,
+      "planned_runs": 540
+    },
+    "group_d_wall_clock_sensitivity": {
+      "description": "Uncontended single-core wall-clock-budget sensitivity check separating equal wall-clock time from equal candidate count.",
+      "scenarios": ["medium_load", "multi_zone", "belt_stop"],
+      "policies": ["gwo_conveyor", "local_search", "gwo_integrated"],
+      "interruption_mode": "replanning",
+      "external_seeds": "1001..1010",
+      "algorithm_seed": 7,
+      "search_budget": 48,
+      "population_size": 6,
+      "time_limit_ms": 60.0,
+      "execution_mode": "sequential_single_core",
+      "planned_runs": 90
+    }
+  },
+  "planned_comparisons": {
+    "H1": {"treatment": "gwo_integrated:replanning", "control": "gwo_conveyor:replanning"},
+    "H2_vs_local_search": {"treatment": "gwo_integrated:replanning", "control": "local_search:replanning"},
+    "H2_vs_order_aware": {"treatment": "gwo_integrated:replanning", "control": "order_aware:replanning"},
+    "H3": {"treatment": "gwo_integrated:replanning", "control": "gwo_integrated:simple_repair"},
+    "baseline_all_vs_fifo": {"control": "fifo:replanning"}
+  },
+  "reference_host_compute_estimate": {
+    "hardware": "macOS-27.2.1 arm64 (12 logical CPUs, 36 GiB RAM, Python 3.14.6)",
+    "group_a_plus_b_1core_min": 154.6,
+    "group_a_plus_b_8workers_min": 19.3,
+    "total_campaign_runs": 2700,
+    "total_campaign_1core_min": 192.4,
+    "total_campaign_hybrid_wall_min": 27.6
+  }
+}

@@ -1,5 +1,35 @@
 /** Wire contract v2. Operation state is authored only by warehouse_core. */
 export type Policy = 'fifo' | 'order_aware' | 'gwo_conveyor' | 'local_search' | 'gwo_integrated';
+export type PolicyCode = 'B1' | 'B2' | 'B3' | 'B4' | 'P1';
+export type InterruptionMode = 'replanning' | 'simple_repair';
+export type PredictorName = 'physical' | 'historical';
+export interface PolicyDescriptor {
+    id: Policy;
+    code: PolicyCode;
+    name: string;
+    short_name: string;
+    description: string;
+    preparation_scope: string;
+    conveyor_scope: string;
+    uses_search: boolean;
+    modifies_preparation: boolean;
+    modifies_conveyor: boolean;
+}
+export interface InterruptionModeDescriptor {
+    id: InterruptionMode;
+    name: string;
+    short_name: string;
+    description: string;
+}
+export interface CatalogResponse {
+    schema_version: '2.0';
+    policies: Policy[];
+    policy_details: PolicyDescriptor[];
+    interruption_modes: InterruptionMode[];
+    interruption_mode_details: InterruptionModeDescriptor[];
+    predictors?: PredictorName[];
+    scenarios: string[];
+}
 export type ZoneConfig = {
     id: string;
     entry_m: number;
@@ -13,6 +43,7 @@ export interface ResearchConfig {
     robot_speed_mps: number;
     pick_s: number;
     drop_s: number;
+    preparation_cv?: number;
     belt_length_m: number;
     belt_speed_mps: number;
     carrier_length_m: number;
@@ -20,7 +51,20 @@ export interface ResearchConfig {
     consolidation_slots: number;
     packing_stations: number;
     packing_s: number;
+    packing_per_item_s?: number;
     commitment_s: number;
+    replan_s?: number;
+    planning_horizon_s?: number;
+    reservation_horizon_s?: number;
+    battery_tasks?: number;
+    charge_s?: number;
+}
+export interface WaitingDurations {
+    total_s: number;
+    admission_s: number;
+    local_buffer_max_s: number;
+    consolidation_s: number;
+    packing_queue_s: number;
 }
 export interface Order {
     id: string;
@@ -29,10 +73,16 @@ export interface Order {
     item_ids: string[];
     status: string;
     admitted_s: number | null;
+    ready_for_packing_s: number | null;
     packing_started_s: number | null;
+    packing_station_id: string | null;
     completed_s: number | null;
     missing_item_ids: string[];
     wait_reason: string | null;
+    deferral_count?: number;
+    estimated_completion_s?: number | null;
+    assigned_robot_ids?: string[];
+    waiting_durations_s?: WaitingDurations;
 }
 export interface Item {
     id: string;
@@ -88,56 +138,311 @@ export interface Reservation {
     exit_s: number;
     crossings: Record<string, number>;
     committed: boolean;
+    status?: 'PLANNED' | 'COMMITTED' | 'EXECUTING' | 'COMPLETED' | 'INVALIDATED' | 'REVISED';
+    reason?: string;
+}
+export interface SearchStats {
+    evaluations: number;
+    rollout_evaluations: number;
+    feasible_candidates: number;
+    infeasible_candidates: number;
+    feasible_ratio: number | null;
+    unique_candidates: number;
+    duplicate_candidates: number;
+    best_score: number | null;
+    worst_feasible_score: number | null;
+    mean_feasible_score: number | null;
+    median_feasible_score: number | null;
+    std_feasible_score: number | null;
+    resolved_candidates?: number;
+    unresolvable_candidates?: number;
+    infeasible_physical_candidates?: number;
+    timed_out_candidates?: number;
+    best_predicted_objective_s?: number | null;
+    timed_out?: boolean;
+    fallback?: boolean;
+    fallback_reason?: string | null;
+}
+export interface ConvergenceRecord {
+    generation: number;
+    phase: string;
+    evaluations: number;
+    a: number | null;
+    alpha_score?: number | null;
+    beta_score?: number | null;
+    delta_score?: number | null;
+    best_score: number | null;
+    generation_best_score?: number | null;
+    generation_mean_score?: number | null;
+    feasible_in_generation: number;
+    evaluated_in_generation: number;
+    unique_candidates: number;
+    duplicate_candidates: number;
+}
+export interface ActiveConstraints {
+    belt_stopped: boolean;
+    belt_restore_at_s: number | null;
+    failed_robots: string[];
+    charging_robots: string[];
+    failed_packing_stations: string[];
+    busy_packing_stations: string[];
+    saturated_local_buffers: string[];
+    local_buffer_claims: Record<string, number>;
+    local_buffer_capacities: Record<string, number>;
+    consolidation_reserved: number;
+    consolidation_capacity: number;
+    consolidation_saturated: boolean;
+    open_orders_in_cohort: number;
 }
 export interface Decision {
     id: string;
     time_s: number;
     policy: Policy;
+    policy_code?: PolicyCode;
+    policy_name?: string;
+    interruption_mode?: InterruptionMode;
+    response_type?: 'full_replan' | 'simple_repair' | 'rule' | 'trivial_bypass';
+    algorithm?: string;
+    algorithm_variant?: string;
+    population_size?: number | null;
+    configured_population_size?: number | null;
+    generations?: number;
     trigger: string;
+    triggers?: string[];
+    plan_version?: number;
+    algorithm_seed?: number;
+    active_constraints?: ActiveConstraints;
+    reservation_revisions_cumulative?: number;
+    original_plan?: { preparation: string[]; conveyor: string[] };
+    revised_plan?: { preparation: string[]; conveyor: string[] };
+    changed_priorities?: {
+        preparation_changed: boolean;
+        conveyor_changed: boolean;
+        any_changed: boolean;
+        preparation_rank_shifts: Record<string, number>;
+        conveyor_rank_shifts: Record<string, number>;
+        preparation_changed_count: number;
+        conveyor_changed_count: number;
+    };
+    invalidated_reservations?: {
+        task_id: string;
+        order_id: string;
+        zone_id: string;
+        old_entry_s: number;
+        old_exit_s: number;
+        reason: string;
+        time_s: number;
+    }[];
+    preserved_commitments?: {
+        task_id: string;
+        order_id: string;
+        zone_id: string;
+        entry_s: number;
+        exit_s: number;
+    }[];
+    recovery_duration_s?: number | null;
     preparation: string[];
+    scheduled_preparation?: string[];
     conveyor: string[];
     cohort: string[];
     evaluations: number;
     score: number | null;
+    predicted_objective_s?: number | null;
+    objective_classification?: string;
+    planning_horizon_s?: number;
+    completion_rule?: string;
+    estimated_mean_completion_s?: number | null;
+    schedule_feasible?: boolean;
+    delayed_tasks?: string[];
+    advanced_tasks?: string[];
     compute_ms: number;
+    timed_out?: boolean;
     fallback: boolean;
+    fallback_reason?: string | null;
     explanation: string;
     robot_rule: string;
     commitment_s: number;
     budget: number;
     time_limit_ms: number | null;
+    convergence?: ConvergenceRecord[];
+    search_stats?: SearchStats;
     candidates: {
         evaluation: number;
+        generation?: number;
+        wolf_index?: number;
+        operator?: string;
         score: number | null;
+        predicted_objective_s?: number | null;
+        classification?: string;
         feasible: boolean;
+        resolved?: boolean;
+        has_incomplete_penalty?: boolean;
+        duplicate?: boolean;
+        timed_out?: boolean;
+        schedule_feasible?: boolean;
+        rollout_feasible?: boolean;
+        infeasibility_reason?: string | null;
+        completed_in_horizon?: number;
+        completed_by_completion_rule?: number;
+        delayed_tasks?: number;
+        advanced_tasks?: number;
+        unscheduled_tasks?: number;
+        estimated_mean_completion_s?: number | null;
         open_orders: number;
         preparation: string[];
         conveyor: string[];
     }[];
 }
+export interface LongWaitingOrder {
+    order_id: string;
+    status: string;
+    arrival_s: number;
+    due_s: number;
+    wait_s: number;
+    admission_wait_s: number;
+    deferral_count: number;
+    overdue: boolean;
+}
 export interface Metrics {
     time_s: number;
+    sim_time_s?: number;
+    sim_phase?: string;
+    arrivals_period_s?: number | null;
+    drain_limit_s?: number | null;
+    technical_limit_s?: number | null;
+    drain_start_s?: number | null;
+    drain_end_s?: number | null;
+    drain_duration_s?: number;
+    drain_limit_reached?: boolean;
+    wall_clock_run_ms?: number | null;
+    total_decision_compute_ms?: number;
+    time_separation?: Record<string, unknown>;
     arrived_orders: number;
     completed_orders: number;
     open_orders: number;
+    not_yet_arrived_orders?: number;
+    outside_arrivals_window_orders?: number;
+    unfinished_orders?: number;
+    completion_cohort_complete?: boolean;
     open_order_ids: string[];
+    open_order_ages_s?: Record<string, number>;
     mean_completion_s: number | null;
+    median_completion_s?: number | null;
     p95_completion_s: number | null;
+    completed_orders_per_sim_hour?: number | null;
+    late_completed_orders?: number;
     late_completed_ratio: number | null;
     overdue_open_orders: number;
+    target_miss_rate?: number | null;
+    target_miss_rate_worst_case?: number | null;
     mean_open_age_s: number;
+    max_open_age_s?: number;
+    mean_local_buffer_wait_s?: number | null;
+    max_local_buffer_wait_s?: number | null;
+    local_buffer_wait_count?: number;
+    open_local_buffer_carriers?: number;
+    mean_conveyor_entry_wait_s?: number | null;
+    max_conveyor_entry_wait_s?: number | null;
+    conveyor_entry_wait_count?: number;
+    mean_consolidation_wait_s?: number | null;
+    max_consolidation_wait_s?: number | null;
+    consolidation_wait_count?: number;
+    mean_item_consolidation_dwell_s?: number | null;
+    max_item_consolidation_dwell_s?: number | null;
+    item_consolidation_dwell_count?: number;
+    mean_packing_queue_wait_s?: number | null;
+    max_packing_queue_wait_s?: number | null;
+    packing_queue_wait_count?: number;
+    max_order_wait_s?: number;
+    mean_admission_wait_s?: number | null;
+    max_admission_wait_s?: number;
+    mean_task_queue_wait_s?: number | null;
+    max_task_queue_wait_s?: number;
+    max_deferral_count?: number;
+    total_deferrals?: number;
+    starvation_wait_ratio?: number | null;
+    starved_order_count?: number;
+    starved_order_ids?: string[];
+    long_waiting_orders?: LongWaitingOrder[];
+    robot_utilization?: number | null;
+    robot_charging_utilization?: number | null;
+    robot_downtime_ratio?: number | null;
+    per_zone_robot_utilization?: Record<string, number>;
+    conveyor_utilization?: number | null;
+    conveyor_busy_ratio?: number | null;
+    conveyor_downtime_ratio?: number | null;
+    packing_utilization?: number | null;
+    packing_downtime_ratio?: number | null;
     mean_task_queue: number;
     mean_packing_queue: number;
+    mean_local_reserved?: number;
+    max_local_reserved?: number;
+    mean_local_reserved_ratio?: number | null;
     mean_local_occupancy: number;
+    max_local_occupancy?: number;
+    mean_local_actual_ratio?: number | null;
     mean_consolidation_reserved: number;
     max_consolidation_reserved: number;
+    mean_consolidation_reserved_ratio?: number | null;
+    mean_consolidation_occupancy?: number;
+    max_consolidation_occupancy?: number;
+    mean_consolidation_actual_ratio?: number | null;
     max_local_claims: Record<string, number>;
     reservation_misses: number;
     reservation_revisions: number;
+    reservation_delay_accumulation_s?: number;
+    post_interruption_reservation_delay_s?: number;
+    delayed_preparations?: number;
+    conveyor_advancements?: number;
     decisions: number;
+    full_replan_decisions?: number;
+    simple_repair_decisions?: number;
+    plan_changes?: number;
+    preparation_plan_changes?: number;
+    conveyor_plan_changes?: number;
+    plan_stability_ratio?: number;
+    preserved_commitments_total?: number;
+    invalidated_reservations_total?: number;
+    interruption_count?: number;
+    post_interruption_mean_completion_s?: number | null;
+    post_interruption_tardiness_s?: number;
+    peak_post_interruption_backlog_tasks?: number;
+    mean_post_interruption_backlog_tasks?: number;
+    mean_recovery_duration_s?: number | null;
+    max_recovery_duration_s?: number | null;
+    mean_post_restore_recovery_s?: number | null;
+    mean_backlog_clearance_s?: number | null;
+    interruption_summary?: Record<string, unknown>;
     mean_decision_ms: number;
     p95_decision_ms: number | null;
+    mean_search_decision_ms?: number | null;
+    p95_search_decision_ms?: number | null;
     evaluations: number;
+    feasible_candidates?: number;
+    rollout_evaluations?: number;
+    unique_candidates?: number;
+    duplicate_candidates?: number;
+    feasible_candidate_ratio?: number | null;
+    timed_out_decisions?: number;
+    fallback_decisions?: number;
+    mean_predicted_objective_s?: number | null;
+    predicted_objectives?: {
+        note: string;
+        resolved_decisions: number;
+        unresolvable_decisions: number;
+        mean_predicted_objective_s: number | null;
+        initial_predicted_objective_s: number | null;
+        final_predicted_objective_s: number | null;
+        resolved_candidates: number;
+        unresolvable_candidates: number;
+        infeasible_physical_candidates: number;
+        timed_out_candidates: number;
+    };
+    pick_mae_s?: number | null;
+    pick_rmse_s?: number | null;
+    preparation_mae_s?: number | null;
+    preparation_rmse_s?: number | null;
+    prediction_errors?: Record<string, unknown> | null;
 }
 export interface ResearchSnapshot {
     schema_version: '2.0';
@@ -145,6 +450,12 @@ export interface ResearchSnapshot {
     time_s: number;
     tick_s: number;
     policy: Policy;
+    policy_code: PolicyCode;
+    interruption_mode?: InterruptionMode;
+    predictor?: PredictorName;
+    search_budget?: number;
+    population_size?: number | null;
+    time_limit_ms?: number | null;
     scenario: string;
     scenario_seed: number;
     algorithm_seed: number;
@@ -163,6 +474,7 @@ export interface ResearchSnapshot {
     packing: {
         id: string;
         order_id: string | null;
+        item_ids: string[];
         remaining_s: number;
         failed_until_s: number | null;
     }[];
@@ -173,6 +485,7 @@ export interface ResearchSnapshot {
         buffer_occupancy: number;
         buffer_slots: number;
         robot_ids: string[];
+        eligible_robots?: number;
         ready_estimates: Record<string, number>;
     }[];
     belt: {
@@ -185,6 +498,9 @@ export interface ResearchSnapshot {
         orders: Record<string, number>;
     };
     reservations: Reservation[];
+    schedule?: Record<string, unknown> | null;
+    plan_timeline?: Record<string, unknown>[];
+    reservation_timeline?: Record<string, unknown>[];
     events: ({
         seq: number;
         time_s: number;
@@ -217,6 +533,7 @@ export type CommandPayload = {
 } | {
     action: 'SET_POLICY';
     policy: Policy;
+    interruption_mode?: InterruptionMode;
 } | {
     action: 'INJECT';
     kind: 'BELT_STOP' | 'ROBOT_FAILURE' | 'PACKING_FAILURE';
@@ -236,6 +553,12 @@ export interface CreateSession {
     scenario_seed: number;
     algorithm_seed: number;
     policy: Policy;
+    interruption_mode?: InterruptionMode;
+    predictor?: PredictorName;
     search_budget: number;
+    population_size?: number;
     time_limit_ms?: number;
+    planning_horizon_s?: number;
+    replan_s?: number;
+    commitment_s?: number;
 }

@@ -86,3 +86,77 @@ def test_play_pause_does_not_change_operational_units(client):
     assert paused["state"]["time_s"] == paused["state"]["tick"] * paused["state"]["tick_s"]
     sleep(0.1)
     assert client.get(base).json()["state"]["tick"] == paused["state"]["tick"]
+
+
+def test_research_lab_parameters_inspector_fields_and_results_endpoint(client):
+    cat = client.get("/api/research/catalog")
+    assert cat.status_code == 200
+    cat_body = cat.json()
+    assert set(cat_body["predictors"]) >= {"physical", "historical"}
+    assert len(cat_body["scenarios"]) >= 13
+
+    created = client.post(
+        "/api/research/sessions",
+        json=dict(
+            scenario="multi_zone",
+            scenario_seed=42,
+            algorithm_seed=7,
+            policy="gwo_integrated",
+            interruption_mode="replanning",
+            predictor="physical",
+            search_budget=6,
+            population_size=4,
+            planning_horizon_s=90.0,
+            replan_s=10.0,
+            commitment_s=3.0,
+        ),
+    )
+    assert created.status_code == 201, created.text
+    frame = created.json()
+    sid = frame["session_id"]
+    state = frame["state"]
+    assert state["predictor"] == "physical"
+    assert state["search_budget"] == 6
+    assert state["population_size"] == 4
+    assert state["config"]["planning_horizon_s"] == 90.0
+    assert state["config"]["replan_s"] == 10.0
+    assert state["config"]["commitment_s"] == 3.0
+
+    stepped = client.post(f"/api/research/sessions/{sid}/commands", json=dict(command_id="st1", action="STEP", ticks=30))
+    assert stepped.status_code == 200
+    s2 = stepped.json()["state"]
+    assert len(s2["decisions"]) >= 1
+    dec = s2["decisions"][-1]
+    assert "active_constraints" in dec
+    assert "belt_stopped" in dec["active_constraints"]
+    assert "consolidation_reserved" in dec["active_constraints"]
+    assert "reservation_revisions_cumulative" in dec
+    assert len(s2["orders"]) >= 1
+    ord0 = s2["orders"][0]
+    assert "waiting_durations_s" in ord0
+    assert {"total_s", "admission_s", "local_buffer_max_s", "consolidation_s", "packing_queue_s"} <= set(ord0["waiting_durations_s"])
+    assert "estimated_completion_s" in ord0
+    assert "assigned_robot_ids" in ord0
+
+    # Live SET_POLICY switching
+    switched = client.post(
+        f"/api/research/sessions/{sid}/commands",
+        json=dict(command_id="sp1", action="SET_POLICY", policy="gwo_integrated", interruption_mode="simple_repair"),
+    )
+    assert switched.status_code == 200
+    assert switched.json()["state"]["interruption_mode"] == "simple_repair"
+
+    # Results endpoint returns verified final_analysis.json and serves all 10 SVG figures safely
+    res = client.get("/api/research/results")
+    assert res.status_code == 200
+    rbody = res.json()
+    assert rbody["available"] is True
+    assert rbody["analysis"]["data_integrity"]["completed_runs"] == 2700
+    assert len(rbody["figures"]) == 10
+    fig = client.get(f"/api/research/results/figures/{rbody['figures'][0]}")
+    assert fig.status_code == 200
+    assert "image/svg+xml" in fig.headers["content-type"]
+    # Path traversal rejected
+    assert client.get("/api/research/results/figures/..%2Fsecret.svg").status_code in (400, 404)
+    assert client.get("/api/research/results/figures/bad_name.txt").status_code == 400
+    assert client.delete(f"/api/research/sessions/{sid}").status_code == 204

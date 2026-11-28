@@ -1,6 +1,7 @@
 from __future__ import annotations
 import asyncio
 from collections import OrderedDict
+from dataclasses import replace
 import json
 from pathlib import Path
 from time import monotonic
@@ -20,7 +21,17 @@ class Session:
         if not path.is_file():
             raise ValueError("unknown scenario")
         self.id = uuid.uuid4().hex
-        self.request, self.scenario = request, load_scenario(path, request.scenario_seed)
+        scenario = load_scenario(path, request.scenario_seed)
+        overrides: dict[str, float] = {}
+        if request.planning_horizon_s is not None:
+            overrides["planning_horizon_s"] = request.planning_horizon_s
+        if request.replan_s is not None:
+            overrides["replan_s"] = request.replan_s
+        if request.commitment_s is not None:
+            overrides["commitment_s"] = request.commitment_s
+        if overrides:
+            scenario = replace(scenario, config=replace(scenario.config, **overrides))
+        self.request, self.scenario = request, scenario
         self.engine = self._new_engine()
         self.paused, self.speed, self.accumulator = True, 1.0, 0.0
         self.revision, self.generation = 0, 0
@@ -34,7 +45,16 @@ class Session:
 
     def _new_engine(self):
         r = self.request
-        return Simulation(self.scenario, r.policy, r.algorithm_seed, r.search_budget, r.time_limit_ms)
+        return Simulation(
+            self.scenario,
+            r.policy,
+            r.algorithm_seed,
+            r.search_budget,
+            r.time_limit_ms,
+            population_size=r.population_size,
+            interruption_mode=r.interruption_mode,
+            predictor=r.predictor,
+        )
 
     def frame(self):
         self.last_access = monotonic()
@@ -81,7 +101,9 @@ class Session:
                 self.engine.inject(command.kind, command.target, command.duration_s)
             elif action == "SET_POLICY":
                 self.engine.policy = command.policy
-                self.engine.replan_reason = "policy_changed"
+                if command.interruption_mode is not None:
+                    self.engine.interruption_mode = command.interruption_mode
+                self.engine.request_replan("policy_changed")
             elif action == "ADD_ORDER":
                 if command.order_id in {o["id"] for o in self.scenario.orders}:
                     raise ValueError("order ID is reserved by the scenario")
@@ -93,6 +115,17 @@ class Session:
                 self.seen.popitem(last=False)
             self.revision += 1
             return self.frame()
+
+    def _step_bounded(self, count: int) -> int:
+        stepped = 0
+        for _ in range(count):
+            if self.engine.finished or self.engine.now >= self.scenario.horizon_s:
+                break
+            self.engine.step(1)
+            stepped += 1
+            if self.engine.finished or self.engine.now >= self.scenario.horizon_s:
+                break
+        return stepped
 
     async def run(self):
         last = monotonic()
@@ -107,11 +140,13 @@ class Session:
                     self.accumulator += dt*self.speed
                     count = min(4, int(self.accumulator/self.engine.config.tick_s))
                     if count:
-                        await asyncio.to_thread(self.engine.step, count)
-                        self.accumulator -= count*self.engine.config.tick_s
-                        self.revision += 1
+                        stepped = await asyncio.to_thread(self._step_bounded, count)
+                        self.accumulator = max(0.0, self.accumulator - stepped*self.engine.config.tick_s)
+                        if stepped:
+                            self.revision += 1
                         if self.engine.finished or self.engine.now >= self.scenario.horizon_s:
                             self.paused = True
+                            self.accumulator = 0.0
                             await asyncio.to_thread(self.archive)
         except asyncio.CancelledError:
             raise
@@ -125,22 +160,26 @@ class SessionRegistry:
         self.sessions: dict[str, Session] = {}
         self.output = output or ROOT/"experiments/results/live"
         self.version = None
+        self._lock = asyncio.Lock()
 
     async def create(self, request):
-        for sid, session in list(self.sessions.items()):
-            if monotonic()-session.last_access > 3600:
-                await self.delete(sid)
-        if len(self.sessions) >= 8:
-            raise ValueError("8 active sessions; close an existing session first")
-        if self.version is None:
-            self.version = version_info(ROOT)
-        session = Session(request, self.output, self.version)
-        self.sessions[session.id] = session
-        session.worker = asyncio.create_task(session.run())
-        return session
+        async with self._lock:
+            expired = [sid for sid, s in list(self.sessions.items()) if monotonic() - s.last_access > 3600]
+            for sid in expired:
+                await self._delete_unlocked(sid)
+            if len(self.sessions) >= 8:
+                raise ValueError("8 active sessions; close an existing session first")
+            if self.version is None:
+                self.version = version_info(ROOT)
+            session = Session(request, self.output, self.version)
+            self.sessions[session.id] = session
+            session.worker = asyncio.create_task(session.run())
+            return session
 
-    async def delete(self, sid):
-        session = self.sessions.pop(sid)
+    async def _delete_unlocked(self, sid):
+        session = self.sessions.pop(sid, None)
+        if session is None:
+            return
         # Acquire the lock first, so cancellation never leaves a worker thread mutating an archived engine.
         async with session.lock:
             session.paused = True
@@ -153,7 +192,12 @@ class SessionRegistry:
             except asyncio.CancelledError:
                 pass
 
+    async def delete(self, sid):
+        async with self._lock:
+            await self._delete_unlocked(sid)
+
     async def close(self):
-        for sid in list(self.sessions):
-            await self.delete(sid)
+        async with self._lock:
+            for sid in list(self.sessions):
+                await self._delete_unlocked(sid)
 

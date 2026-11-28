@@ -1,0 +1,28 @@
+{
+  "name": "cal_zone_drift_uncertainty",
+  "config": {
+    "preparation_cv": 0.35
+  },
+  "zone_pick_scales": {
+    "Z1": 1.65,
+    "Z2": 1.25,
+    "Z3": 0.85,
+    "Z4": 0.65
+  },
+  "demand": {
+    "count": 24,
+    "min_items": 1,
+    "max_items": 3,
+    "interval_s": 3.5,
+    "due_after_s": 130
+  },
+  "robot_availability": {
+    "failure_rate_per_robot_hr": 12.0,
+    "min_duration_s": 8.0,
+    "max_duration_s": 18.0,
+    "max_events": 2,
+    "start_after_s": 12.0,
+    "end_before_s": 140.0
+  },
+  "horizon_s": 900
+}

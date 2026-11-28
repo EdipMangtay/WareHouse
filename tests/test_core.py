@@ -53,9 +53,12 @@ def test_full_buffer_and_admission_reserves_whole_order():
     assert metrics["max_consolidation_reserved"] <= 4
     assert max(metrics["max_local_claims"].values()) <= 1
     admitted = [e for e in engine.telemetry.events if e["kind"] == "ORDER_ADMITTED"]
+    started = [e for e in engine.telemetry.events if e["kind"] == "PACKING_STARTED"]
     finished = [e for e in engine.telemetry.events if e["kind"] == "PACKING_COMPLETED"]
     assert all(a["slots"] == 4 for a in admitted)
-    assert admitted[1]["time_s"] >= finished[0]["time_s"]
+    # Consolidation slots release atomically when the complete order transfers to packing.
+    assert admitted[1]["time_s"] >= started[0]["time_s"]
+    assert admitted[1]["time_s"] < finished[0]["time_s"]
 
 
 def test_missing_component_prevents_packing_and_reports_open_order():

@@ -29,3 +29,83 @@ it('legacy controls send commands and cannot independently advance or reset oper
     expect(useStore.getState().twin.sim.tick).toBe(250);
     expect(send).toHaveBeenCalledTimes(1);
 });
+
+it('maps explicit PACKING item ownership and carrier state cleanly without altering authoritative state', async () => {
+    const { itemLocation, EVENT_NAMES } = await import('../src/components/research/presentation');
+    const { carrierPosition, packingPosition } = await import('../src/components/research/scene/layout');
+    const mockState = {
+        config: { belt_length_m: 48, zones: [{ id: 'Z1', entry_m: 0, robots: 2, buffer_slots: 4, pick_distance_m: 6 }], consolidation_slots: 8, packing_stations: 2 },
+        robots: [],
+        carriers: [{ id: 'C:O1:I1', item_id: 'O1:I1', order_id: 'O1', zone_id: 'Z1', task_id: 'T:O1:I1', state: 'PACKING', position_m: 48, entered_s: 12.5, arrived_s: 60.5 }],
+        packing: [{ id: 'P1', order_id: 'O1', item_ids: ['O1:I1'], remaining_s: 8, failed_until_s: null }],
+        packages: [],
+        consolidation: { reserved_slots: 0, capacity_slots: 8, orders: {} },
+        orders: [],
+    } as unknown as SessionFrame['state'];
+    expect(itemLocation('PACKING:P1', mockState)).toBe('P1 · paketleme istasyonunda');
+    expect(EVENT_NAMES.ORDER_READY_FOR_PACKING).toBeTruthy();
+    expect(EVENT_NAMES.PLAN_SELECTED).toBeTruthy();
+    const pos = carrierPosition(mockState.carriers[0], mockState);
+    const stationPos = packingPosition(mockState, 0);
+    expect(pos[0]).toBeCloseTo(stationPos[0] - 0.7);
+    expect(pos[2]).toBeCloseTo(stationPos[2] - 0.45);
+});
+
+it('exposes consistent B1–P1 policy codes, identifiers, and descriptions matching backend specs', async () => {
+    const { POLICY_LIST, POLICY_SPECS, POLICY_NAMES, policyLabel, policyDescription } = await import('../src/components/research/presentation');
+    expect(POLICY_LIST.map(p => p.id)).toEqual(['fifo', 'order_aware', 'gwo_conveyor', 'local_search', 'gwo_integrated']);
+    expect(POLICY_LIST.map(p => p.code)).toEqual(['B1', 'B2', 'B3', 'B4', 'P1']);
+    expect(POLICY_SPECS.gwo_conveyor.modifies_preparation).toBe(false);
+    expect(POLICY_SPECS.gwo_conveyor.modifies_conveyor).toBe(true);
+    expect(POLICY_SPECS.local_search.modifies_preparation).toBe(true);
+    expect(POLICY_SPECS.local_search.modifies_conveyor).toBe(true);
+    expect(POLICY_SPECS.gwo_integrated.modifies_preparation).toBe(true);
+    expect(POLICY_SPECS.gwo_integrated.modifies_conveyor).toBe(true);
+    for (const spec of POLICY_LIST) {
+        expect(POLICY_NAMES[spec.id]).toContain(spec.code);
+        expect(policyLabel(spec.id)).toContain(spec.code);
+        expect(policyDescription(spec.id)).toBe(spec.description);
+    }
+    const overridden = POLICY_LIST.map(p => p.id === 'fifo' ? { ...p, description: 'API authoritative description' } : p);
+    expect(policyDescription('fifo', overridden)).toBe('API authoritative description');
+
+    const { INTERRUPTION_MODE_LIST, INTERRUPTION_MODE_SPECS, interruptionModeLabel, interruptionModeDescription } = await import('../src/components/research/presentation');
+    expect(INTERRUPTION_MODE_LIST.map(m => m.id)).toEqual(['replanning', 'simple_repair']);
+    expect(interruptionModeLabel('replanning')).toBeTruthy();
+    expect(interruptionModeLabel('simple_repair')).toBeTruthy();
+    expect(interruptionModeDescription('simple_repair')).toBe(INTERRUPTION_MODE_SPECS.simple_repair.description);
+    const customModes = INTERRUPTION_MODE_LIST.map(m => m.id === 'simple_repair' ? { ...m, description: 'Server H3 description' } : m);
+    expect(interruptionModeDescription('simple_repair', customModes)).toBe('Server H3 description');
+});
+
+it('covers all 13 frozen scenario regimes, predictors, triggers, and verified CSV import without fabricating search stats', async () => {
+    const { SCENARIO_NAMES, PREDICTOR_NAMES, TRIGGER_NAMES } = await import('../src/components/research/presentation');
+    const expectedScenarios = [
+        'low_load', 'medium_load', 'near_capacity',
+        'balanced', 'hot_zone', 'single_zone_orders', 'multi_zone',
+        'limited_buffer', 'slow_packing',
+        'preparation_uncertainty', 'robot_failure', 'belt_stop', 'packing_outage',
+    ];
+    for (const sc of expectedScenarios) {
+        expect(SCENARIO_NAMES[sc]).toBeTruthy();
+    }
+    expect(PREDICTOR_NAMES.historical).toBeTruthy();
+    expect(PREDICTOR_NAMES.physical).toBeTruthy();
+    expect(TRIGGER_NAMES.belt_stop).toBeTruthy();
+    expect(TRIGGER_NAMES.preparation_delay).toBeTruthy();
+
+    const { parseImportedCsv } = await import('../src/components/research/ExperimentComparisonDashboard');
+    const csv = [
+        'scenario,policy,policy_code,interruption_mode,arrived_orders,completed_orders,open_orders,mean_completion_s,median_completion_s,p95_completion_s,target_miss_rate,completed_orders_per_sim_hour,mean_decision_ms,feasible_candidate_ratio,evaluations,fallback_decisions',
+        'multi_zone,order_aware,B2,replanning,12,12,0,94.0,91.0,115.0,0.08,110.0,0.5,,0,0',
+        'multi_zone,gwo_integrated,P1,replanning,12,12,0,82.5,80.0,101.0,0.00,126.0,21.4,0.96,120,0',
+    ].join('\n');
+    const imported = parseImportedCsv(csv);
+    const b2 = imported.descriptive_by_scenario?.multi_zone?.['order_aware:replanning'];
+    const p1 = imported.descriptive_by_scenario?.multi_zone?.['gwo_integrated:replanning'];
+    expect(b2?.search_statistics.uses_search).toBe(false);
+    expect(b2?.search_statistics.mean_feasible_candidate_ratio).toBeNull();
+    expect(p1?.search_statistics.uses_search).toBe(true);
+    expect(p1?.search_statistics.mean_feasible_candidate_ratio).toBeCloseTo(0.96);
+    expect(p1?.mean_completion_s.mean).toBeCloseTo(82.5);
+});

@@ -1,6 +1,44 @@
 from __future__ import annotations
 from dataclasses import dataclass, field
 
+VALID_ROBOT_STATES = frozenset({
+    "IDLE",
+    "ASSIGNED",
+    "MOVING_TO_PICK",
+    "PICKING",
+    "CARRYING",
+    "DROPPING",
+    "CHARGING",
+    "FAILED",
+})
+
+ACTIVE_ROBOT_TASK_STATES = frozenset({
+    "ASSIGNED",
+    "MOVING_TO_PICK",
+    "PICKING",
+    "CARRYING",
+    "DROPPING",
+})
+
+CARRYING_ROBOT_STATES = frozenset({"CARRYING", "DROPPING"})
+
+VALID_ORDER_STATES = frozenset({
+    "WAITING_ADMISSION",
+    "PREPARING",
+    "WAITING_PACKING",
+    "PACKING",
+    "COMPLETED",
+})
+
+VALID_TASK_STATES = frozenset({"QUEUED", "PREPARING", "READY", "IN_TRANSIT", "DELIVERED"})
+
+VALID_CARRIER_STATES = frozenset({"LOCAL_BUFFER", "ON_BELT", "CONSOLIDATION", "PACKING", "CONSUMED"})
+
+
+def is_item_arrived(location: str) -> bool:
+    """True once an item has reached consolidation, packing, or final package."""
+    return location in {"CONSOLIDATION", "PACKAGE"} or location.startswith("PACKING:")
+
 
 @dataclass
 class Item:
@@ -19,7 +57,9 @@ class Order:
     item_ids: list[str]
     status: str = "WAITING_ADMISSION"
     admitted_s: float | None = None
+    ready_for_packing_s: float | None = None
     packing_started_s: float | None = None
+    packing_station_id: str | None = None
     completed_s: float | None = None
 
 
@@ -76,6 +116,7 @@ class CustomerPackage:
 class PackingStation:
     id: str
     order_id: str | None = None
+    item_ids: list[str] = field(default_factory=list)
     remaining_s: float = 0.0
     failed_until_s: float | None = None
 
@@ -90,7 +131,94 @@ class State:
     carriers: dict[str, Carrier] = field(default_factory=dict)
     packages: dict[str, CustomerPackage] = field(default_factory=dict)
     packing: dict[str, PackingStation] = field(default_factory=dict)
-    # One slot per unit item/carrier, reserved for ALL components until packing ends.
+    # Atomic zonal local-buffer slot claims: zone_id -> active claimed task IDs (PREPARING + READY).
+    local_buffers: dict[str, list[str]] = field(default_factory=dict)
+    # One slot per unit item/carrier, reserved atomically for ALL components until transfer to packing.
     consolidation: dict[str, int] = field(default_factory=dict)
     belt_stopped_until_s: float | None = None
 
+    def clone(self) -> "State":
+        """Fast structural copy without generic copy.deepcopy reflection overhead."""
+        return State(
+            tick=self.tick,
+            orders={
+                k: Order(
+                    o.id,
+                    o.arrival_s,
+                    o.due_s,
+                    list(o.item_ids),
+                    o.status,
+                    o.admitted_s,
+                    o.ready_for_packing_s,
+                    o.packing_started_s,
+                    o.packing_station_id,
+                    o.completed_s,
+                )
+                for k, o in self.orders.items()
+            },
+            items={
+                k: Item(i.id, i.sku, i.order_id, i.zone_id, i.location)
+                for k, i in self.items.items()
+            },
+            tasks={
+                k: PickTask(
+                    t.id,
+                    t.order_id,
+                    t.item_id,
+                    t.zone_id,
+                    t.status,
+                    t.robot_id,
+                    t.started_s,
+                    t.ready_s,
+                    t.completed_s,
+                )
+                for k, t in self.tasks.items()
+            },
+            robots={
+                k: Robot(
+                    r.id,
+                    r.zone_id,
+                    r.lane,
+                    r.state,
+                    r.task_id,
+                    r.distance_m,
+                    r.remaining_s,
+                    r.phase_started_s,
+                    r.jobs_since_charge,
+                    r.failed_until_s,
+                    r.interrupted_state,
+                )
+                for k, r in self.robots.items()
+            },
+            carriers={
+                k: Carrier(
+                    p.id,
+                    p.item_id,
+                    p.order_id,
+                    p.zone_id,
+                    p.task_id,
+                    p.state,
+                    p.position_m,
+                    p.entered_s,
+                    p.arrived_s,
+                )
+                for k, p in self.carriers.items()
+            },
+            packages={
+                k: CustomerPackage(pkg.id, pkg.order_id, list(pkg.item_ids), pkg.completed_s)
+                for k, pkg in self.packages.items()
+            },
+            packing={
+                k: PackingStation(
+                    st.id,
+                    st.order_id,
+                    list(st.item_ids),
+                    st.remaining_s,
+                    st.failed_until_s,
+                )
+                for k, st in self.packing.items()
+            },
+            local_buffers={z: list(tids) for z, tids in self.local_buffers.items()},
+            consolidation=dict(self.consolidation),
+            belt_stopped_until_s=self.belt_stopped_until_s,
+        )

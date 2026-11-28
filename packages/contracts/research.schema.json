@@ -1,4 +1,189 @@
 {
+  "catalog": {
+    "$defs": {
+      "InterruptionModeDescriptor": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "enum": [
+              "replanning",
+              "simple_repair"
+            ],
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "short_name": {
+            "title": "Short Name",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "short_name",
+          "description"
+        ],
+        "title": "InterruptionModeDescriptor",
+        "type": "object"
+      },
+      "PolicyDescriptor": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "enum": [
+              "fifo",
+              "order_aware",
+              "gwo_conveyor",
+              "local_search",
+              "gwo_integrated"
+            ],
+            "title": "Id",
+            "type": "string"
+          },
+          "code": {
+            "enum": [
+              "B1",
+              "B2",
+              "B3",
+              "B4",
+              "P1"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "short_name": {
+            "title": "Short Name",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "preparation_scope": {
+            "title": "Preparation Scope",
+            "type": "string"
+          },
+          "conveyor_scope": {
+            "title": "Conveyor Scope",
+            "type": "string"
+          },
+          "uses_search": {
+            "title": "Uses Search",
+            "type": "boolean"
+          },
+          "modifies_preparation": {
+            "title": "Modifies Preparation",
+            "type": "boolean"
+          },
+          "modifies_conveyor": {
+            "title": "Modifies Conveyor",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "short_name",
+          "description",
+          "preparation_scope",
+          "conveyor_scope",
+          "uses_search",
+          "modifies_preparation",
+          "modifies_conveyor"
+        ],
+        "title": "PolicyDescriptor",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "properties": {
+      "schema_version": {
+        "const": "2.0",
+        "default": "2.0",
+        "title": "Schema Version",
+        "type": "string"
+      },
+      "policies": {
+        "items": {
+          "enum": [
+            "fifo",
+            "order_aware",
+            "gwo_conveyor",
+            "local_search",
+            "gwo_integrated"
+          ],
+          "type": "string"
+        },
+        "title": "Policies",
+        "type": "array"
+      },
+      "policy_details": {
+        "items": {
+          "$ref": "#/$defs/PolicyDescriptor"
+        },
+        "title": "Policy Details",
+        "type": "array"
+      },
+      "interruption_modes": {
+        "items": {
+          "enum": [
+            "replanning",
+            "simple_repair"
+          ],
+          "type": "string"
+        },
+        "title": "Interruption Modes",
+        "type": "array"
+      },
+      "interruption_mode_details": {
+        "items": {
+          "$ref": "#/$defs/InterruptionModeDescriptor"
+        },
+        "title": "Interruption Mode Details",
+        "type": "array"
+      },
+      "predictors": {
+        "items": {
+          "enum": [
+            "physical",
+            "historical"
+          ],
+          "type": "string"
+        },
+        "title": "Predictors",
+        "type": "array"
+      },
+      "scenarios": {
+        "items": {
+          "type": "string"
+        },
+        "title": "Scenarios",
+        "type": "array"
+      }
+    },
+    "required": [
+      "policies",
+      "policy_details",
+      "interruption_modes",
+      "interruption_mode_details",
+      "scenarios"
+    ],
+    "title": "CatalogResponse",
+    "type": "object"
+  },
   "command": {
     "$defs": {
       "AddOrder": {
@@ -197,6 +382,22 @@
             ],
             "title": "Policy",
             "type": "string"
+          },
+          "interruption_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "replanning",
+                  "simple_repair"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Interruption Mode"
           }
         },
         "required": [
@@ -304,12 +505,44 @@
         "title": "Policy",
         "type": "string"
       },
+      "interruption_mode": {
+        "default": "replanning",
+        "enum": [
+          "replanning",
+          "simple_repair"
+        ],
+        "title": "Interruption Mode",
+        "type": "string"
+      },
+      "predictor": {
+        "default": "historical",
+        "enum": [
+          "physical",
+          "historical"
+        ],
+        "title": "Predictor",
+        "type": "string"
+      },
       "search_budget": {
         "default": 12,
         "maximum": 128,
         "minimum": 1,
         "title": "Search Budget",
         "type": "integer"
+      },
+      "population_size": {
+        "anyOf": [
+          {
+            "maximum": 256,
+            "minimum": 3,
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Population Size"
       },
       "time_limit_ms": {
         "anyOf": [
@@ -324,6 +557,48 @@
         ],
         "default": null,
         "title": "Time Limit Ms"
+      },
+      "planning_horizon_s": {
+        "anyOf": [
+          {
+            "exclusiveMinimum": 0,
+            "maximum": 3600,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Planning Horizon S"
+      },
+      "replan_s": {
+        "anyOf": [
+          {
+            "exclusiveMinimum": 0,
+            "maximum": 600,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Replan S"
+      },
+      "commitment_s": {
+        "anyOf": [
+          {
+            "maximum": 60,
+            "minimum": 0,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Commitment S"
       }
     },
     "title": "CreateSession",
@@ -361,6 +636,64 @@
             ],
             "title": "Policy",
             "type": "string"
+          },
+          "policy_code": {
+            "enum": [
+              "B1",
+              "B2",
+              "B3",
+              "B4",
+              "P1"
+            ],
+            "title": "Policy Code",
+            "type": "string"
+          },
+          "interruption_mode": {
+            "default": "replanning",
+            "enum": [
+              "replanning",
+              "simple_repair"
+            ],
+            "title": "Interruption Mode",
+            "type": "string"
+          },
+          "predictor": {
+            "default": "historical",
+            "enum": [
+              "physical",
+              "historical"
+            ],
+            "title": "Predictor",
+            "type": "string"
+          },
+          "search_budget": {
+            "default": 12,
+            "title": "Search Budget",
+            "type": "integer"
+          },
+          "population_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Population Size"
+          },
+          "time_limit_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Time Limit Ms"
           },
           "scenario": {
             "title": "Scenario",
@@ -461,6 +794,35 @@
             "title": "Reservations",
             "type": "array"
           },
+          "schedule": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Schedule"
+          },
+          "plan_timeline": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Plan Timeline",
+            "type": "array"
+          },
+          "reservation_timeline": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Reservation Timeline",
+            "type": "array"
+          },
           "events": {
             "items": {
               "additionalProperties": true,
@@ -493,6 +855,7 @@
           "time_s",
           "tick_s",
           "policy",
+          "policy_code",
           "scenario",
           "scenario_seed",
           "algorithm_seed",

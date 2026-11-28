@@ -2,10 +2,43 @@ from typing import Annotated, Literal, Union, Any
 from pydantic import BaseModel, ConfigDict, Field
 
 Policy = Literal["fifo", "order_aware", "gwo_conveyor", "local_search", "gwo_integrated"]
+PolicyCode = Literal["B1", "B2", "B3", "B4", "P1"]
+InterruptionMode = Literal["replanning", "simple_repair"]
+PredictorName = Literal["physical", "historical"]
 
 
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+
+class PolicyDescriptor(StrictModel):
+    id: Policy
+    code: PolicyCode
+    name: str
+    short_name: str
+    description: str
+    preparation_scope: str
+    conveyor_scope: str
+    uses_search: bool
+    modifies_preparation: bool
+    modifies_conveyor: bool
+
+
+class InterruptionModeDescriptor(StrictModel):
+    id: InterruptionMode
+    name: str
+    short_name: str
+    description: str
+
+
+class CatalogResponse(StrictModel):
+    schema_version: Literal["2.0"] = "2.0"
+    policies: list[Policy]
+    policy_details: list[PolicyDescriptor]
+    interruption_modes: list[InterruptionMode]
+    interruption_mode_details: list[InterruptionModeDescriptor]
+    predictors: list[PredictorName] = Field(default_factory=lambda: ["physical", "historical"])
+    scenarios: list[str]
 
 
 class CreateSession(StrictModel):
@@ -13,8 +46,14 @@ class CreateSession(StrictModel):
     scenario_seed: int = 42
     algorithm_seed: int = 7
     policy: Policy = "fifo"
+    interruption_mode: InterruptionMode = "replanning"
+    predictor: PredictorName = "historical"
     search_budget: int = Field(default=12, ge=1, le=128)
+    population_size: int | None = Field(default=None, ge=3, le=256)
     time_limit_ms: float | None = Field(default=None, gt=0, le=2000)
+    planning_horizon_s: float | None = Field(default=None, gt=0, le=3600)
+    replan_s: float | None = Field(default=None, gt=0, le=600)
+    commitment_s: float | None = Field(default=None, ge=0, le=60)
 
 
 class CommandBase(StrictModel):
@@ -42,6 +81,7 @@ class Reset(CommandBase):
 class SetPolicy(CommandBase):
     action: Literal["SET_POLICY"]
     policy: Policy
+    interruption_mode: InterruptionMode | None = None
 
 
 class Inject(CommandBase):
@@ -67,6 +107,12 @@ class Snapshot(StrictModel):
     time_s: float
     tick_s: float
     policy: Policy
+    policy_code: PolicyCode
+    interruption_mode: InterruptionMode = "replanning"
+    predictor: PredictorName = "historical"
+    search_budget: int = 12
+    population_size: int | None = None
+    time_limit_ms: float | None = None
     scenario: str
     scenario_seed: int
     algorithm_seed: int
@@ -82,6 +128,9 @@ class Snapshot(StrictModel):
     belt: dict[str, Any]
     consolidation: dict[str, Any]
     reservations: list[dict[str, Any]]
+    schedule: dict[str, Any] | None = None
+    plan_timeline: list[dict[str, Any]] = Field(default_factory=list)
+    reservation_timeline: list[dict[str, Any]] = Field(default_factory=list)
     events: list[dict[str, Any]]
     decisions: list[dict[str, Any]]
     metrics: dict[str, Any]
