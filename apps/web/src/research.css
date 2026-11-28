@@ -376,17 +376,29 @@
 }
 
 .wt-toolbar button:not(.wt-primary),
-.wt-toolbar select {
+.wt-toolbar select,
+.wt-toolbar .wt-toolbar-link {
   background: rgba(30, 48, 66, 0.85);
-  border-color: rgba(148, 163, 184, 0.22);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: var(--wt-radius-sm);
   color: #e2e8f0;
   min-height: 32px;
+  padding: 5px 11px;
+  font-size: 11.5px;
+  font-weight: 550;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  text-decoration: none;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 }
 
-.wt-toolbar button:hover:not(.wt-primary):not(:disabled) {
+.wt-toolbar button:hover:not(.wt-primary):not(:disabled),
+.wt-toolbar .wt-toolbar-link:hover {
   background: rgba(51, 75, 99, 0.95);
   border-color: rgba(94, 234, 212, 0.45);
   color: #ffffff;
+  text-decoration: none;
 }
 
 .wt-toolbar .wt-icon-button {
@@ -2239,11 +2251,28 @@
   align-items: center;
 }
 
-.wt-welcome-actions button {
+.wt-welcome-actions button,
+.wt-welcome-actions .wt-welcome-link-btn {
   min-height: 42px;
   padding: 9px 18px;
   font-size: 12.5px;
+  font-weight: 600;
   border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--wt-border);
+  background: #ffffff;
+  color: var(--wt-ink);
+  text-decoration: none;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.wt-welcome-actions .wt-welcome-link-btn:hover {
+  background: var(--wt-accent-soft);
+  border-color: #99d5cf;
+  color: var(--wt-accent);
+  text-decoration: none;
 }
 
 .wt-welcome section > a {

@@ -6,6 +6,7 @@ const Tracking = lazy(() => import('./commerce/Tracking'));
 const WarehouseApp = lazy(() => import('./WarehouseApp'));
 const Admin = lazy(() => import('./commerce/Admin'));
 const ResearchApp = lazy(() => import('./ResearchApp'));
+const ModelsPage = lazy(() => import('./ModelsPage'));
 
 function getRoute() {
     const raw = window.location.hash.slice(1) || 'shop';
@@ -13,7 +14,7 @@ function getRoute() {
     let code = '';
     try { code = decodeURIComponent(parts.join('/')); } catch {}
     return {
-        view: ['shop', 'track', 'admin', 'warehouse', 'research'].includes(view) ? view : 'shop',
+        view: ['shop', 'track', 'admin', 'warehouse', 'research', 'models'].includes(view) ? view : 'shop',
         code,
     };
 }
@@ -46,9 +47,18 @@ export default function App() {
             admin: 'Operasyon merkezi',
             warehouse: 'Depo simülasyonu',
             research: 'Koordinasyon laboratuvarı',
+            models: 'Modeller ve yönetim mimarisi',
         }[route.view] || 'Dijital ikiz'}`;
         document.documentElement.lang = 'tr';
     }, [route.view]);
+
+    if (route.view === 'models') {
+        return (
+            <Suspense fallback={<RouteFallback label="Model mimarisi yükleniyor…" subtitle="Algoritma karşılaştırma ve canlı karar izleyicisi hazırlanıyor" />}>
+                <ModelsPage />
+            </Suspense>
+        );
+    }
 
     if (route.view === 'research') {
         return (
@@ -79,6 +89,7 @@ export default function App() {
                     <div>ware<span>twin</span><small>COMMERCE & OPERATIONS</small></div>
                 </a>
                 <nav aria-label="Ana gezinme">
+                    <a href="#models">Modeller</a>
                     <a href="#research">Deney laboratuvarı</a>
                     <a className={route.view === 'shop' ? 'active' : ''} href="#shop">Mağaza</a>
                     <a className={route.view === 'track' ? 'active' : ''} href="#track">Sipariş takibi</a>

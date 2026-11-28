@@ -143,6 +143,9 @@ export default function ResearchApp() {
                         <button onClick={openComparison}>
                             <Icon name="list"/>Doğrulanmış deney sonuçları
                         </button>
+                        <a className="wt-welcome-link-btn" href="#models">
+                            <Icon name="layers"/>Modeller ve yönetim mimarisi ↗
+                        </a>
                     </div>
                     <a href="#warehouse">Mevcut büyük depo görünümü ↗</a>
                 </section>
@@ -151,7 +154,7 @@ export default function ResearchApp() {
         <footer className="wt-app-footer">
             <span>WareTwin <b> / </b> Çok bölgeli sipariş hazırlama & konveyör koordinasyonu</span>
             <span>Tüm operasyon süreleri simülasyon saniyesidir; tek otorite Python çekirdeğidir.</span>
-            <nav><a href="#warehouse">Büyük depo ↗</a><a href="#shop">Mağaza</a><a href="#track">Takip</a><a href="#admin">Yönetim</a></nav>
+            <nav><a href="#models">Modeller</a><a href="#warehouse">Büyük depo ↗</a><a href="#shop">Mağaza</a><a href="#track">Takip</a><a href="#admin">Yönetim</a></nav>
         </footer>
         <Suspense fallback={null}>
             {setup && <SessionSetup session={session} close={closeSetup}/>}

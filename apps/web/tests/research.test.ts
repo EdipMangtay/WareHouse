@@ -109,3 +109,21 @@ it('covers all 13 frozen scenario regimes, predictors, triggers, and verified CS
     expect(p1?.search_statistics.mean_feasible_candidate_ratio).toBeCloseTo(0.96);
     expect(p1?.mean_completion_s.mean).toBeCloseTo(82.5);
 });
+
+it('keeps Models & Orchestration architecture profiles strictly aligned with B1–P1 policy specs and hard physical invariants', async () => {
+    const { MODEL_PROFILES, HARD_INVARIANTS, H3_MODE_COMPARISON } = await import('../src/components/research/modelProfiles');
+    const { POLICY_SPECS } = await import('../src/components/research/presentation');
+    expect(MODEL_PROFILES.map(m => m.id)).toEqual(['fifo', 'order_aware', 'gwo_conveyor', 'local_search', 'gwo_integrated']);
+    for (const profile of MODEL_PROFILES) {
+        const spec = POLICY_SPECS[profile.id];
+        expect(profile.code).toBe(spec.code);
+        expect(profile.levers.robotAssignment).toBe('locked_invariant');
+        expect(profile.levers.consolidationAdmission).toBe('locked_invariant');
+        expect(profile.levers.beltHeadway).toBe('locked_invariant');
+        expect(profile.levers.packing).toBe('locked_invariant');
+        expect(profile.levers.preparation === 'optimized').toBe(spec.modifies_preparation);
+        expect(profile.levers.conveyor === 'optimized').toBe(spec.modifies_conveyor);
+    }
+    expect(HARD_INVARIANTS).toHaveLength(7);
+    expect(Object.keys(H3_MODE_COMPARISON).sort()).toEqual(['replanning', 'simple_repair']);
+});

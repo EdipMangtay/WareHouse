@@ -76,6 +76,9 @@ export const ResearchToolbar = memo(function ResearchToolbar({
             <button className="wt-icon-button" title="Genel depo görünümü" aria-label="Genel depo görünümü" onClick={() => useResearch.getState().focus(null, 'overview')}>
                 <Icon name="home"/>
             </button>
+            <a href="#models" className="wt-toolbar-link wt-config-button" title="Modelleri ve depoyu nasıl yönettiklerini incele">
+                <Icon name="layers"/><span>Modeller</span>
+            </a>
             <button onClick={openComparison} className="wt-config-button" title="Doğrulanmış 30-tohum deney karşılaştırma panosu">
                 <Icon name="list"/><span>Deney Sonuçları</span>
             </button>
