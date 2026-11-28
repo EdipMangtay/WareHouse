@@ -1,10 +1,15 @@
-import type { Order, ResearchSnapshot } from '../../../../../packages/contracts/research';
+import { memo, useMemo } from 'react';
+import type { Carrier, Order, ResearchSnapshot, Robot, Task } from '../../../../../packages/contracts/research';
 import { useResearch } from '../../state/research';
 import { fmt, itemLocation, orderStage, seconds, WAIT_NAMES } from './presentation';
 import { Icon } from './Icon';
 
-export function ReservationList({ state, taskIds }: { state: ResearchSnapshot; taskIds: string[] }) {
-    const reservations = state.reservations.filter(r => taskIds.includes(r.task_id));
+export const ReservationList = memo(function ReservationList({ state, taskIds }: { state: ResearchSnapshot; taskIds: string[] }) {
+    const reservations = useMemo(() => {
+        const ids = new Set(taskIds);
+        return state.reservations.filter(r => ids.has(r.task_id));
+    }, [state.reservations, taskIds]);
+
     return <div className="wt-reservations">
         <h3>Rezerve konveyör aralıkları</h3>
         {reservations.length ? reservations.map(r => (
@@ -27,12 +32,24 @@ export function ReservationList({ state, taskIds }: { state: ResearchSnapshot; t
             </details>
         )) : <p className="wt-muted">Etkin konveyör rezervasyonu yok.</p>}
     </div>;
-}
+});
 
-export function OrderInspector({ state, order }: { state: ResearchSnapshot; order: Order }) {
-    const tasks = state.tasks.filter(t => t.order_id === order.id);
-    const carriers = state.carriers.filter(c => c.order_id === order.id);
-    const items = state.items.filter(i => i.order_id === order.id);
+export const OrderInspector = memo(function OrderInspector({ state, order }: { state: ResearchSnapshot; order: Order }) {
+    const details = useMemo(() => {
+        const tasks = state.tasks.filter(t => t.order_id === order.id);
+        const carriers = state.carriers.filter(c => c.order_id === order.id);
+        const items = state.items.filter(i => i.order_id === order.id);
+        const taskByItemId = new Map<string, Task>();
+        for (const t of tasks) taskByItemId.set(t.item_id, t);
+        const carrierByItemId = new Map<string, Carrier>();
+        for (const c of carriers) carrierByItemId.set(c.item_id, c);
+        const robotById = new Map<string, Robot>();
+        for (const r of state.robots) robotById.set(r.id, r);
+        const missingSet = new Set(order.missing_item_ids);
+        return { tasks, carriers, items, taskByItemId, carrierByItemId, robotById, missingSet, taskIds: tasks.map(t => t.id) };
+    }, [state.tasks, state.carriers, state.items, state.robots, order.id, order.missing_item_ids]);
+
+    const { tasks, carriers, items, taskByItemId, carrierByItemId, robotById, missingSet, taskIds } = details;
     const ready = order.item_ids.length - order.missing_item_ids.length;
     const first = (values: (number | null)[]) => {
         const actual = values.filter((v): v is number => v != null);
@@ -110,9 +127,9 @@ export function OrderInspector({ state, order }: { state: ResearchSnapshot; orde
         <h3>Bileşenler ve gerçek konumları ({items.length})</h3>
         <div className="wt-items">
             {items.map(i => {
-                const task = tasks.find(t => t.item_id === i.id);
-                const carrier = carriers.find(c => c.item_id === i.id);
-                const robot = state.robots.find(r => r.id === i.location);
+                const task = taskByItemId.get(i.id);
+                const carrier = carrierByItemId.get(i.id);
+                const robot = robotById.get(i.location);
                 const target = robot
                     ? { kind: 'robot' as const, id: robot.id }
                     : i.location.startsWith('PACKING:')
@@ -120,7 +137,7 @@ export function OrderInspector({ state, order }: { state: ResearchSnapshot; orde
                         : carrier && carrier.state !== 'CONSUMED'
                             ? { kind: 'carrier' as const, id: carrier.id }
                             : { kind: 'zone' as const, id: i.zone_id };
-                const missing = order.missing_item_ids.includes(i.id);
+                const missing = missingSet.has(i.id);
                 return (
                     <button key={i.id} className="wt-item" onClick={() => { useResearch.getState().select(target); useResearch.getState().focus(target); }}>
                         <span className={`wt-item-icon ${missing ? '' : 'ready'}`}>
@@ -145,6 +162,6 @@ export function OrderInspector({ state, order }: { state: ResearchSnapshot; orde
             ))}
         </ol>
 
-        <ReservationList state={state} taskIds={tasks.map(t => t.id)}/>
+        <ReservationList state={state} taskIds={taskIds}/>
     </>;
-}
+});

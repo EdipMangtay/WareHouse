@@ -15,7 +15,9 @@ jobs:
       - run: python -m pytest -q
         env: { TWIN_DB: /tmp/twin_ci.db }
       - run: python scripts/export_contracts.py --check
+      - run: python scripts/validate_navigation.py --preset all
       - run: python -m apps.runner batch --scenario balanced --policy all --seeds 2 --budget 4
+        env: { PYTHONPATH: packages }
   frontend:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: apps/web } }

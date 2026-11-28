@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import type { InterruptionMode, Policy, ResearchSnapshot } from '../../../../../packages/contracts/research';
 import { useResearch } from '../../state/research';
 import { researchUrl } from '../../services/research';
@@ -18,13 +18,20 @@ import {
 import type { ResearchSession } from './useResearchSession';
 import { Icon } from './Icon';
 
-export function EventDock({ state, session }: { state: ResearchSnapshot; session: ResearchSession }) {
+export const EventDock = memo(function EventDock({ state, session }: { state: ResearchSnapshot; session: ResearchSession }) {
     const [open, setOpen] = useState(false);
     const [tab, setTab] = useState('events');
     const [order, setOrder] = useState('');
     const [robot, setRobot] = useState('');
     const [kind, setKind] = useState('');
-    const events = filterEvents(state.events, state, { order, robot, kind });
+    const events = useMemo(
+        () => (open && tab === 'events' ? filterEvents(state.events, state, { order, robot, kind }) : []),
+        [open, tab, state, order, robot, kind],
+    );
+    const eventKinds = useMemo(
+        () => (open && tab === 'events' ? [...new Set(state.events.map(e => e.kind))].sort() : []),
+        [open, tab, state.events],
+    );
     const latestDecision = state.decisions[state.decisions.length - 1];
 
     return <section className={`wt-event-dock ${open ? 'open' : ''}`} aria-label="Olaylar ve kararlar">
@@ -69,7 +76,7 @@ export function EventDock({ state, session }: { state: ResearchSnapshot; session
                     </select>
                     <select aria-label="Olay türü filtresi" value={kind} onChange={e => setKind(e.target.value)}>
                         <option value="">Tüm olay türleri</option>
-                        {[...new Set(state.events.map(e => e.kind))].sort().map(k => (
+                        {eventKinds.map(k => (
                             <option value={k} key={k}>{EVENT_NAMES[k] ?? k}</option>
                         ))}
                     </select>
@@ -130,7 +137,7 @@ export function EventDock({ state, session }: { state: ResearchSnapshot; session
             </div>}
         </div>}
     </section>;
-}
+});
 
 function ExperimentTools({ state, session }: { state: ResearchSnapshot; session: ResearchSession }) {
     const [robot, setRobot] = useState(state.robots[0]?.id ?? '');

@@ -7,6 +7,7 @@ COPY apps/api/app ./apps/api/app
 COPY packages ./packages
 COPY shared ./shared
 COPY experiments/scenarios ./experiments/scenarios
+COPY docs/results ./docs/results
 WORKDIR /workspace/apps/api
 ENV TWIN_DB=/tmp/twin.db PORT=8000
 EXPOSE 8000

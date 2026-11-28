@@ -1,9 +1,22 @@
-/** Scene material palette. UI equivalents live in research-tokens.css. */
+/** Scene material palette — crisp architectural studio edition. UI equivalents live in research-tokens.css. */
 export const palette = {
-    background: '#dce3e6', floor: '#d0d6d4', apron: '#c3cdcb', line: '#f5f4e9', grid: '#b4bfbd',
-    steel: '#40545b', dark: '#23383e', rail: '#a6b7b9', belt: '#344f55',
-    carton: '#be9765', label: '#fbf7eb', selection: '#117d89',
-    error: '#cc514a', warning: '#b57724', good: '#277b65', ghost: '#6b64a5',
-    zone: ['#378f98', '#6680aa', '#8b77a3', '#8b9471'],
+    background: '#dfe7ee',
+    floor: '#cfd8e0',
+    apron: '#c2cdd8',
+    line: '#f8fafc',
+    grid: '#b7c4d0',
+    steel: '#475569',
+    dark: '#0f172a',
+    rail: '#94a3b8',
+    belt: '#1e293b',
+    carton: '#c89b62',
+    label: '#fffdf7',
+    selection: '#0d9488',
+    error: '#e11d48',
+    warning: '#d97706',
+    good: '#10b981',
+    ghost: '#6366f1',
+    zone: ['#0d9488', '#2563eb', '#7c3aed', '#d97706'],
 };
-export const zoneColor = (index: number) => palette.zone[((index % palette.zone.length) + palette.zone.length) % palette.zone.length];
+export const zoneColor = (index: number) =>
+    palette.zone[((index % palette.zone.length) + palette.zone.length) % palette.zone.length];

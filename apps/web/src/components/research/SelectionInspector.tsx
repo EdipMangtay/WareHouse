@@ -1,9 +1,10 @@
+import { memo } from 'react';
 import type { ResearchSnapshot } from '../../../../../packages/contracts/research';
 import { useResearch } from '../../state/research';
 import { OrderInspector, ReservationList } from './OrderInspector';
 import { carrierWait, fmt, relatedOrder, ROBOT_NAMES, robotTarget, seconds, type Selection } from './presentation';
 import { Icon } from './Icon';
-export function SelectionInspector({ state }: { state: ResearchSnapshot }) {
+export const SelectionInspector = memo(function SelectionInspector({ state }: { state: ResearchSnapshot }) {
     const selection = useResearch(s => s.selection);
     if (!selection) return null;
     const store = useResearch.getState(), orderId = relatedOrder(selection, state);
@@ -13,7 +14,7 @@ export function SelectionInspector({ state }: { state: ResearchSnapshot }) {
         <div className="wt-focus-actions"><button onClick={() => store.focus(selection)}><Icon name="focus" size={14}/>Odaklan</button>{selection.kind === 'robot' && <button onClick={() => store.focus(selection, 'follow')}><Icon name="eye" size={14}/>Takip et</button>}{orderId && selection.kind !== 'order' && <button onClick={() => store.select({ kind: 'order', id: orderId })}>Sipariş ↗</button>}</div>
         <div className="wt-inspector-content"><SelectionContent state={state} selection={selection}/></div>
     </aside>;
-}
+});
 function OrderLink({ id }: { id: string }) { return <button className="wt-text-button" onClick={() => useResearch.getState().select({ kind: 'order', id })}>{id} ↗</button>; }
 function SelectionContent({ state, selection }: { state: ResearchSnapshot; selection: Selection }) {
     const { kind, id } = selection;

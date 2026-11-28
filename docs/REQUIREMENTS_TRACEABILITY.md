@@ -24,19 +24,16 @@
 ## 2. Measurable Objectives Traceability Matrix (`O1–O7`, Proposal §3.2)
 
 ### `O1` — Literature Comparison, Assumption Alignment, Decision Scope & Experimental Protocol
-- **Status:** `Partially Implemented`
-- **Current Implementation:** Proposal §2 (Table 1, 13 references) frames 5 core papers (`Gzara et al. 2020`, `Zhong et al. 2022`, `Barnhart et al. 2024`, `Kato & Okumura 2026`, `Wang et al. 2026`). Repository technical protocol exists in `docs/experiment-protocol.md`, `docs/architecture.md`, and `docs/scenarios.md`.
+- **Status:** `Verified Complete` *(Completed & verified 2026-11-28)*
+- **Current Implementation:** All 13 proposal references (`Barnhart et al. 2024`, `Brown 2022`, `Cainiao`, `FastAPI`, `Gzara et al. 2020`, `Kato & Okumura 2026`, `Komaki & Kayvanfar 2015`, `Mirjalili et al. 2014`, `React Three Fiber`, `Three.js`, `Wang et al. 2026`, `Xie et al. 2019`, `Zhong et al. 2022`) are compared systematically in `docs/LITERATURE_MATRIX.md` with finalized decision scope and assumption alignment; third-party package versions, licenses, and safety scope are documented in `docs/LICENSE_INVENTORY.md`; the finalized pre-registered experimental protocol is versioned in `experiments/frozen_protocol.json`, `docs/FROZEN_PROTOCOL.md`, and `docs/experiment-protocol.md`.
 - **Exact Source Files & Functions:**
-  - `docs/experiment-protocol.md` (research question, 5 policies, evaluation rules, outputs)
-  - `docs/architecture.md` (domain entities, step order, conveyor reservation, coordination)
-  - `docs/scenarios.md` (JSON schema, RNG streams, 8 scenario descriptions)
-- **Existing Test Coverage:** No automated tests validate protocol completeness; `tests/test_core.py` validates core physical invariants and seed determinism.
-- **Missing Functionality:**
-  - Formal Term 1 literature survey and structured source-assumption comparison matrix in `docs/` (Proposal §2.4 & Table 5).
-  - Protocol-freeze specification incorporating H3 simple-repair comparison, calibrated parameters, load-regime scenarios, and statistical test definitions.
-- **Partial Implementations:** `docs/experiment-protocol.md` covers 5 policies (`B1–B4`, `P1`) and 30-seed commands, but does not include the `P1` simple-repair comparison for H3, calibration vs final test split, or paired non-parametric tests.
-- **Contradictions with Proposal:** `docs/experiment-protocol.md` omits H3 simple-repair evaluation, describes `B2` as breaking ties by order age rather than target time (`due_s`), and describes `B4` as swap neighborhoods rather than relocation/insertion neighborhoods.
-- **Severity & Priority:** `Medium` · `P3` (literature matrix) / `P0–P1` (protocol freeze updates).
+  - `docs/LITERATURE_MATRIX.md`, `docs/LICENSE_INVENTORY.md`
+  - `experiments/frozen_protocol.json`, `docs/FROZEN_PROTOCOL.md`, `docs/PILOT_STUDY.md`, `docs/experiment-protocol.md`, `docs/architecture.md`, `docs/scenarios.md`
+- **Existing Test Coverage:** `tests/test_pilot_and_protocol.py` + `tests/test_final_audit.py` verify frozen protocol checksums, disjoint seed partitions, and all 13 scenario checksums.
+- **Missing Functionality:** None for `O1`.
+- **Partial Implementations:** None.
+- **Contradictions with Proposal:** Resolved.
+- **Severity & Priority:** `None` (complete).
 
 ### `O2` — Configurable 4-Zone Simulation Core Passing Validation Examples
 - **Status:** `Verified Complete` *(Hardened & validated 2026-11-28)*

@@ -75,27 +75,31 @@ Eski motorun navigasyon, asansör, mağaza ve konveyör regresyonları korunur.
 
 ```bash
 # Tek koşu
-apps/api/.venv/bin/python -m apps.runner run --scenario multi_zone --policy fifo --seed 42
+PYTHONPATH=packages apps/api/.venv/bin/python -m apps.runner run --scenario multi_zone --policy gwo_integrated --seed 42
 
 # Küçük doğrulama: 2 dış tohum, 5 politika, sabit 6 aday değerlendirmesi
-apps/api/.venv/bin/python -m apps.runner batch --scenario balanced --policy all --seeds 2 --budget 6
+PYTHONPATH=packages apps/api/.venv/bin/python -m apps.runner batch --scenario balanced --policy all --seeds 2 --budget 6
 
-# Ana karşılaştırmayı başlat: 8 senaryo × 30 dış tohum × 5 politika
-apps/api/.venv/bin/python -m apps.runner batch --scenario all --policy all --seed 100 --seeds 30 --algorithm-seed 7 --budget 24
+# Dondurulmuş v1.0.0 final kampanyası (13 rejim × 30 dış tohum × Gruplar A–D = 2.700 koşu, devam ettirilebilir)
+PYTHONPATH=packages apps/api/.venv/bin/python experiments/run_frozen_campaign.py --campaign-dir experiments/results/final_v1 --workers 10
 
-# Eşleştirilmiş tohum farkları, açık siparişler ve bootstrap aralığı
-apps/api/.venv/bin/python experiments/analyze.py experiments/results/KOŞU_DİZİNİ/summary.csv
+# Yayın kalitesinde istatistiksel analiz (H1, H2, H3, Wilcoxon, Holm-Bonferroni, 95% bootstrap GA) ve 10 SVG grafik
+PYTHONPATH=packages apps/api/.venv/bin/python experiments/analyze.py --campaign experiments/results/final_v1 --out docs/results/final_analysis.json
+PYTHONPATH=packages apps/api/.venv/bin/python experiments/generate_figures.py --analysis docs/results/final_analysis.json --campaign experiments/results/final_v1 --out-dir docs/results/figures
 ```
 
-Politikalar: `fifo`, `order_aware`, `gwo_conveyor`, `local_search`, `gwo_integrated`.
+Politikalar: `fifo` (`B1`), `order_aware` (`B2`), `gwo_conveyor` (`B3`), `local_search` (`B4`), `gwo_integrated` (`P1`) ve H3 kesinti modları (`replanning` vs `simple_repair`).
 GWO bir sezgiseldir; optimum garantisi vermez. Bütün yöntemler aynı robot seçimi,
-kapasite kuralları ve rezervasyon çizelgeleyicisini kullanır.
+kapasite kuralları ve ortak `ScheduleBuilder` çizelgeleyicisini kullanır.
 
 Her koşu `run.json`, `orders.json`, `events.jsonl`, `decisions.jsonl`,
-`samples.jsonl`, `metrics.json`, `final_snapshot.json` üretir. Konfigürasyon,
-çözülmüş sipariş/kesinti listesi, ayrı rastgelelik tohumları, git sürümü ve kaynak
-özeti kaydedilir. Sonuçlar `experiments/results/` altında git dışında tutulur.
-Web'deki **Kayıtları indir** aynı kayıtları ve kullanıcı komutlarını ZIP olarak verir.
+`samples.jsonl`, `plan_timeline.jsonl`, `reservation_timeline.jsonl`, `interruptions.json`,
+`metrics.json` ve `final_snapshot.json` üretir. Konfigürasyon,
+çözülmüş sipariş/kesinti listesi, ayrı rastgelelik tohumları, git sürümü, donanım bilgisi ve SHA-256 kaynak/dosya
+özetleri kaydedilir. Ham sonuçlar `experiments/results/` altında git dışında tutulur; doğrulanmış
+özetler, istatistiksel analiz ve 10 yayın grafiği `docs/results/` altında sürüm kontrolündedir.
+Web'deki **Tam kayıt paketini indir (.zip)** aynı kayıtları ve kullanıcı komutlarını ZIP olarak verir,
+**Deney Sonuçları** panosu ise doğrulanmış 30-tohum analizini ve yerel JSON/CSV içe aktarımını gösterir.
 Tamamlanan/kapatılan/sıfırlanan web oturumları ayrıca `experiments/results/live/`
 altına arşivlenir. Devam eden oturumlar sunucu belleğindedir.
 
@@ -103,20 +107,21 @@ altına arşivlenir. Devam eden oturumlar sunucu belleğindedir.
 
 | Konum | İşlev |
 |---|---|
-| `apps/web` | React/Three.js, dashboard, kamera/seçim, salt snapshot istemci durumu |
-| `apps/api/app/research` | Oturumlar, doğrulanmış komutlar, REST, WebSocket ve dışa aktarma |
-| `apps/runner` | Aynı çekirdekle tek/çoklu deney CLI'si |
+| `apps/web` | React/Three.js, araştırma laboratuvarı, karşılaştırma panosu, kamera/seçim, salt snapshot istemci durumu |
+| `apps/api/app/research` | Oturumlar, doğrulanmış komutlar, REST, WebSocket, doğrulanan sonuçlar ve ZIP dışa aktarma |
+| `apps/runner` | Aynı çekirdekle tek/çoklu devam ettirilebilir deney ve manifest replay CLI'si |
 | `packages/warehouse_core` | Domain, simülasyon, fiziksel kaynaklar, koordinasyon, planlama, politikalar, optimizasyon, tahmin, kayıt |
 | `packages/warehouse_core/legacy` | Taşınmış eski navigasyon/mağaza motoru; FSM, lift, trafik, konveyör |
 | `packages/contracts` | V2 Python/TypeScript/JSON sözleşmeleri ve eski v1 sözleşmeleri |
-| `experiments` | Sekiz senaryo ve eşleştirilmiş sonuç analizi |
-| `tests` | Yeni çekirdek ve API entegrasyon testleri |
-| `docs`, `scripts` | Mimari, protokol, doğrulama, yerleşim ve sözleşme üretimi |
+| `experiments` | 13 operasyonel rejim, 3 kalibrasyon senaryosu, dondurulmuş protokol, analiz ve 10 SVG grafik üreteci |
+| `tests` | Fiziksel çekirdek, politikalar, GWO, Denklem 1, H3, tahmin, deney altyapısı, istatistik ve API testleri |
+| `docs`, `scripts` | Mimari, pilot çalışma, dondurulmuş protokol, final sonuç raporu, final doğrulama ve sözleşme üretimi |
 
 Ayrıntılar: [mimari ve durum sahipliği](docs/architecture.md),
-[klasör/özellik rehberi](docs/folder-guide.md), [senaryo biçimi](docs/scenarios.md),
-[deney protokolü](docs/experiment-protocol.md),
-[geçiş haritası](docs/migration-map.md), [doğrulama kaydı](docs/validation.md).
+[politikalar ve algoritmalar](docs/policies-and-algorithms.md), [senaryo biçimi](docs/scenarios.md),
+[deney protokolü](docs/experiment-protocol.md), [pilot çalışma](docs/PILOT_STUDY.md),
+[dondurulmuş protokol](docs/FROZEN_PROTOCOL.md), [final sonuç raporu](docs/FINAL_RESULTS_REPORT.md),
+[final doğrulama denetimi](docs/FINAL_VALIDATION.md), [geçmiş Ekim 2026 kaydı](docs/validation.md).
 
 ## Modelin kapsamı
 
@@ -124,13 +129,14 @@ Araştırma modeli tek yönlü, sabit hızlı ortak bant, eşit uzunlukta taşı
 robot başına ayrılmış servis koridorları kullanır. Genel robot yol çakışması,
 araştırma modelinde asansör planlama, stok yenileme ve sevkiyat sonrası dağıtım
 bu sürümün kapsamında değildir. Şarj, tamamlanan görev sayısına bağlı başlangıç
-modelidir; ayrıntılı batarya/enerji modeli değildir. Tahmin fiziksel süreler ve
-geçmiş ortalamasıdır; makine öğrenmesi henüz eklenmedi.
+modelidir; ayrıntılı batarya/enerji modeli değildir. Tahmin fiziksel geometri modeli
+ve gözlenen geçmiş ortalamasıdır (`docs/prediction-and-uncertainty.md`); zorunlu
+kapsamda RL/DL/LLM kullanılmaz.
 
 Sabit adım süresi varsayılan 0,5 s'dir. İşlem süreleri yukarı yuvarlanır.
-Canlı `--time-limit-ms` sınırı bir aday değerlendirmesinin sonunda kontrol edilen
-yumuşak sınırdır; tekrarlanabilir deneylerde yalnızca sabit `--budget` kullanın.
-Açık siparişler ortalamadan ayrı sayılır ve aday değerlendirmesinde cezalandırılır.
+Canlı `--time-limit-ms` sınırı aday değerlendirmesi içinde kontrol edilen
+süre sınırıdır; deterministik tekrarlanabilir deneylerde sabit `--budget` kullanılır.
+Açık siparişler ortalamadan ayrı korunur ve aday değerlendirmesinde cezalandırılır.
 
 Yerel araştırma kullanımı hedeflenir: oturumlar kullanıcı hesabına bağlı değildir,
 8 oturum sınırı vardır ve tek API worker kullanılır. Docker'ı kökten

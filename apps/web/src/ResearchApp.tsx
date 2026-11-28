@@ -1,17 +1,22 @@
-import { useState } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
 import { useResearch } from './state/research';
 import { ResearchScene } from './components/research/ResearchScene';
 import { ResearchToolbar } from './components/research/ResearchToolbar';
 import { OperationsPanel } from './components/research/OperationsPanel';
 import { SelectionInspector } from './components/research/SelectionInspector';
 import { EventDock } from './components/research/EventDock';
-import { SessionSetup } from './components/research/SessionSetup';
-import { ExperimentComparisonDashboard } from './components/research/ExperimentComparisonDashboard';
 import { useResearchSession } from './components/research/useResearchSession';
 import { fmt } from './components/research/presentation';
 import { Icon } from './components/research/Icon';
 import './research-tokens.css';
 import './research.css';
+
+const SessionSetup = lazy(() =>
+    import('./components/research/SessionSetup').then(m => ({ default: m.SessionSetup })),
+);
+const ExperimentComparisonDashboard = lazy(() =>
+    import('./components/research/ExperimentComparisonDashboard').then(m => ({ default: m.ExperimentComparisonDashboard })),
+);
 
 export default function ResearchApp() {
     const session = useResearchSession();
@@ -22,10 +27,43 @@ export default function ResearchApp() {
     const [operations, setOperations] = useState(() => window.innerWidth > 760);
     const state = frame?.state;
     const metrics = state?.metrics;
-    const working = state?.robots.filter(r => !['IDLE', 'FAILED', 'CHARGING'].includes(r.state)).length ?? 0;
+
+    const openSetup = useCallback(() => setSetup(true), []);
+    const closeSetup = useCallback(() => setSetup(false), []);
+    const openComparison = useCallback(() => setComparison(true), []);
+    const closeComparison = useCallback(() => setComparison(false), []);
+    const closeOperations = useCallback(() => setOperations(false), []);
+    const openOperations = useCallback(() => setOperations(true), []);
+
+    const summary = useMemo(() => {
+        if (!state) {
+            return { working: 0, idle: 0, failed: 0, charging: 0, bufferReady: 0, waitingPacking: 0, failedPacking: 0 };
+        }
+        let working = 0;
+        let idle = 0;
+        let failed = 0;
+        let charging = 0;
+        for (const r of state.robots) {
+            if (r.state === 'IDLE') idle++;
+            else if (r.state === 'FAILED') failed++;
+            else if (r.state === 'CHARGING') charging++;
+            else working++;
+        }
+        let bufferReady = 0;
+        for (const z of state.zones) bufferReady += z.buffer_occupancy;
+        let waitingPacking = 0;
+        for (const o of state.orders) {
+            if (o.status === 'WAITING_PACKING') waitingPacking++;
+        }
+        let failedPacking = 0;
+        for (const p of state.packing) {
+            if (p.failed_until_s != null) failedPacking++;
+        }
+        return { working, idle, failed, charging, bufferReady, waitingPacking, failedPacking };
+    }, [state]);
 
     return <div className="research-app">
-        <ResearchToolbar session={session} setup={() => setSetup(true)} openComparison={() => setComparison(true)}/>
+        <ResearchToolbar session={session} setup={openSetup} openComparison={openComparison}/>
         {(error || frame?.error) && (
             <div className="wt-error-banner" role="alert">
                 <Icon name="alert"/>
@@ -60,22 +98,22 @@ export default function ResearchApp() {
                 </div>
                 <div>
                     <span>Yerel / birleştirme</span>
-                    <strong>{state.zones.reduce((n, z) => n + z.buffer_occupancy, 0)}<small>hazır · {state.consolidation.reserved_slots}/{state.consolidation.capacity_slots} birl.</small></strong>
+                    <strong>{summary.bufferReady}<small>hazır · {state.consolidation.reserved_slots}/{state.consolidation.capacity_slots} birl.</small></strong>
                 </div>
                 <div>
                     <span>Paketleme kuyruğu</span>
-                    <strong>{state.orders.filter(o => o.status === 'WAITING_PACKING').length}<small>sipariş · {state.packing.filter(p => p.failed_until_s != null).length} arızalı</small></strong>
+                    <strong>{summary.waitingPacking}<small>sipariş · {summary.failedPacking} arızalı</small></strong>
                 </div>
                 <div className="wt-robot-summary">
                     <span>Robotlar</span>
-                    <strong>{working}<small>çalışıyor / {state.robots.length}</small></strong>
-                    <small>{state.robots.filter(r => r.state === 'IDLE').length} hazır · {state.robots.filter(r => r.state === 'FAILED').length} arızalı · {state.robots.filter(r => r.state === 'CHARGING').length} şarj</small>
+                    <strong>{summary.working}<small>çalışıyor / {state.robots.length}</small></strong>
+                    <small>{summary.idle} hazır · {summary.failed} arızalı · {summary.charging} şarj</small>
                 </div>
             </section>
             <main className={`wt-workspace ${operations ? 'has-operations' : ''} ${selection ? 'has-inspector' : ''}`}>
                 {operations
-                    ? <OperationsPanel state={state} close={() => setOperations(false)}/>
-                    : <button className="wt-open-operations" aria-label="Operasyon panelini aç" onClick={() => setOperations(true)}><Icon name="list"/><span>Operasyonlar</span></button>}
+                    ? <OperationsPanel state={state} close={closeOperations}/>
+                    : <button className="wt-open-operations" aria-label="Operasyon panelini aç" onClick={openOperations}><Icon name="list"/><span>Operasyonlar</span></button>}
                 <ResearchScene key={frame.session_id} state={state} paused={frame.paused || !connected} generation={frame.generation}/>
                 <SelectionInspector state={state}/>
             </main>
@@ -99,10 +137,10 @@ export default function ResearchApp() {
                     <h1>Farklı bölgeler.<br/>Bütünleşik optimizasyon.</h1>
                     <p>Çok bölgeli depolarda sipariş hazırlama ve konveyör akışını gerçek Python simülasyon çekirdeğiyle izleyin. B1–P1 politikalarını, kesinti onarım modlarını ve 30-tohum bilimsel deney bulgularını inceleyin.</p>
                     <div className="wt-welcome-actions">
-                        <button className="wt-primary" disabled={loading} onClick={() => setSetup(true)}>
+                        <button className="wt-primary" disabled={loading} onClick={openSetup}>
                             {loading ? 'Oturum yükleniyor…' : 'Depo oturumunu hazırla'}<Icon name="arrow"/>
                         </button>
-                        <button onClick={() => setComparison(true)}>
+                        <button onClick={openComparison}>
                             <Icon name="list"/>Doğrulanmış deney sonuçları
                         </button>
                     </div>
@@ -115,7 +153,9 @@ export default function ResearchApp() {
             <span>Tüm operasyon süreleri simülasyon saniyesidir; tek otorite Python çekirdeğidir.</span>
             <nav><a href="#warehouse">Büyük depo ↗</a><a href="#shop">Mağaza</a><a href="#track">Takip</a><a href="#admin">Yönetim</a></nav>
         </footer>
-        {setup && <SessionSetup session={session} close={() => setSetup(false)}/>}
-        {comparison && <ExperimentComparisonDashboard close={() => setComparison(false)}/>}
+        <Suspense fallback={null}>
+            {setup && <SessionSetup session={session} close={closeSetup}/>}
+            {comparison && <ExperimentComparisonDashboard close={closeComparison}/>}
+        </Suspense>
     </div>;
 }

@@ -1,4 +1,10 @@
-# Uygulama ve doğrulama kaydı
+# Uygulama ve doğrulama kaydı (Tarihsel Prototip Kaydı — Ekim 2026)
+
+> **Tarihsel Arşiv Notu:** Bu belge 16–17 Ekim 2026 dönemindeki ilk prototip doğrulama
+> sonuçlarını tarihsel kanıt olarak saklar. Güncel ve kapsamlı bitirme projesi doğrulaması,
+> 2.700 koşuluk final deney denetimi ve güncel test sayıları için
+> [`docs/FINAL_VALIDATION.md`](FINAL_VALIDATION.md) ve [`docs/FINAL_RESULTS_REPORT.md`](FINAL_RESULTS_REPORT.md)
+> belgelerine bakın.
 
 16–17 Ekim 2026. Mevcut değiştirilmiş/izlenmeyen dosyalar korunarak çalışıldı;
 git reset, checkout veya commit yapılmadı.

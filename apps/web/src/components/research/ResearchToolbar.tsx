@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import type { ResearchSession } from './useResearchSession';
 import { useResearch } from '../../state/research';
 import { fmt, interruptionModeLabel, policyDescription, policyLabel, SCENARIO_NAMES } from './presentation';
 import { Icon } from './Icon';
 
-export function ResearchToolbar({
+export const ResearchToolbar = memo(function ResearchToolbar({
     session,
     setup,
     openComparison,
@@ -20,8 +20,13 @@ export function ResearchToolbar({
     const disabled = busy || !connected || !frame;
 
     return <header className="wt-toolbar">
-        <a className="wt-brand" href="#shop" aria-label="WareTwin mağazası">
-            <span className="wt-brand-mark"><Icon name="cube" size={24}/></span>
+        <a
+            className="wt-brand"
+            href="#research"
+            aria-label="WareTwin Araştırma Laboratuvarı"
+            onClick={() => useResearch.getState().focus(null, 'overview')}
+        >
+            <span className="wt-brand-mark"><Icon name="cube" size={22}/></span>
             <b>ware<span>twin</span><small>ARAŞTIRMA LABORATUVARI</small></b>
         </a>
         <div className="wt-scenario">
@@ -79,4 +84,4 @@ export function ResearchToolbar({
             </button>
         </div>
     </header>;
-}
+});

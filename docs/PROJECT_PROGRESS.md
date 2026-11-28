@@ -440,3 +440,24 @@ See [`docs/REQUIREMENTS_TRACEABILITY.md`](REQUIREMENTS_TRACEABILITY.md) Section 
   - [x] All 10 publication-quality vector SVG figures generated from verified experiment artifacts and linked in `docs/FINAL_RESULTS_REPORT.md` with honest hypothesis classifications.
   - [x] Research Laboratory UI (`OrderInspector`, `DecisionInspector`, `SessionSetup`, `ResearchToolbar`, `EventDock`, `ExperimentComparisonDashboard`, 3D scene) operates exclusively on authoritative Python state with all legacy routes (`#warehouse`, `#shop`, `#track`, `#admin`) intact.
   - [x] All `320` Python tests, `99` frontend tests, production build, contract schema check, and `4` navigation presets pass cleanly.
+
+### Phase 3 — Final Comprehensive Software Quality, Correctness & Reproducibility Audit (Completed 2026-11-28 — Conditional Pass)
+- **Changed Files:**
+  - Created `tests/test_final_audit.py` (`5` adversarial edge-case, concurrency, batch-recovery & campaign-integrity tests)
+  - Created `docs/FINAL_VALIDATION.md` (complete executed audit record, profiling table & proposal acceptance checklist)
+  - Deleted obsolete dead stub `apps/web/src/state/mock.ts`
+  - Modified `.github/workflows/ci.yml`, `scripts/validate.sh`, `apps/api/Dockerfile`, `README.md`, `docs/validation.md`, `docs/PROJECT_PROGRESS.md`
+- **Implemented Functionality:**
+  - Verified overlapping interruptions at minimal legal capacities across all 5 policies + `simple_repair`, invalid config/API inputs, 10-way concurrent 8-session cap enforcement + WebSocket disconnect/reconnect + reset, incomplete/corrupt batch quarantine & resume, exact `core_source_sha256` & `frozen_protocol.json` alignment, and exact `replay_from_manifest` reproducibility across completed final runs.
+  - Measured uninstrumented single-core wall-clock performance & process RSS (`<= 31.6 MiB` across all 15 scenario×policy runs) and confirmed **`0.000 MiB` post-GC memory leak** via `tracemalloc` across 3 consecutive `P1` runs.
+  - Fixed confirmed CI/deployment/documentation issues without modifying `packages/warehouse_core/` or `apps/runner/` (`0` invalidated experiments).
+- **Actual Executed Tests:**
+  - `bash scripts/validate.sh && apps/api/.venv/bin/python -m compileall -q packages apps/api/app apps/runner experiments && git diff --check` → **PASS**: `pip check` clean, **`325` Python tests passed** (`374.15s`), **`99` frontend Vitest tests passed** (`12` files, `26.91s`), `tsc --noEmit && vite build` PASS (`790` modules, `2.55s`), `export_contracts.py --check` PASS, `validate_navigation.py --preset all` PASS (`4` presets), `compileall` PASS, `git diff --check` PASS.
+  - Live Chrome DevTools E2E check: **BLOCKED / UNVERIFIED** (host Chrome `DevToolsActivePort` disabled).
+- **Remaining Limitations:**
+  - Project is recorded as **Conditional Pass** (not unconditionally declared final-ready) until live Chrome E2E verification is executed with remote debugging enabled (`chrome://inspect/#remote-debugging`) and external academic presentation deliverables (`O1` standalone literature matrix, `T8` slide deck) are finalized.
+- **Acceptance Criteria:**
+  - [x] All 12 automated quality, physical, contract, concurrency, batch-recovery, replay, integrity, and performance/memory profiling checks passed with `0` failures and `0` invalidated experiments.
+  - [x] Obsolete dead stub (`mock.ts`), CI `PYTHONPATH` bug, `validate.sh` DB isolation, Dockerfile `docs/results` copy, and stale docs cleaned while preserving historical October 2026 evidence.
+  - [x] `docs/FINAL_VALIDATION.md` created with verbatim commands, test counts, profiling metrics, unresolved limitations, and full proposal acceptance checklist.
+  - [ ] Live automated Chrome E2E browser click-through pending host Chrome remote debugging enablement.
