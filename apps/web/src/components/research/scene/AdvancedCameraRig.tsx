@@ -1,8 +1,10 @@
 /**
- * Professional 3D Research Camera Rig, First-Person Walk Controller, Robot Follow (1st/3rd),
- * Collision Clamping (clampCameraBoom), Exposure, Post-Processing & Live Perf Counter.
+ * Unified Large-Warehouse 3D Research Camera Rig, Collision-Aware First-Person Walk
+ * Controller, 1st/3rd-Person Robot Follow (clampCameraBoom), Exposure, Post-Processing
+ * & Live Perf Counter.
  *
- * Strictly visual — never mutates operational simulation state or ticks.
+ * Tightly frames the REAL 180 x 120 x 14 m industrial warehouse so the depot fills the
+ * viewport without excessive empty margin. Strictly visual — never mutates simulation state.
  */
 import { useContext, useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
@@ -11,11 +13,28 @@ import { EffectComposer, EffectComposerContext, Bloom, N8AO, SMAA, ToneMapping }
 import type { OrbitControls as OrbitImpl } from 'three-stdlib';
 import * as THREE from 'three';
 import type { ResearchSnapshot } from '../../../../../../packages/contracts/research';
+import { layout } from '../../../state/store';
 import { useResearch, type RenderQuality } from '../../../state/research';
-import { clampCameraBoom, type Point3 } from '../../scene/cameraCollision';
-import { clearWalkInput, EYE_HEIGHT, walkDisplacement, walkInput } from '../../scene/walking';
-import { clampResearchWalkPoint, type AdaptedResearchWarehouse } from './researchWarehouseAdapter';
-import { focusPoint, type Point } from './layout';
+import { buildNavGrid } from '../../../layout/navgrid';
+import { cameraObstacles, clampCameraBoom, type Point3 } from '../../scene/cameraCollision';
+import {
+    clearWalkInput,
+    EYE_HEIGHT,
+    moveWalkPoint,
+    nearestWalkPoint,
+    walkDisplacement,
+    walkInput,
+} from '../../scene/walking';
+import {
+    LARGE_DEPTH,
+    LARGE_HEIGHT,
+    LARGE_SITE,
+    LARGE_WIDTH,
+    largeFocusPoint,
+    mapRobotToLargeWarehouse,
+} from './researchWarehouseAdapter';
+
+const DIAGONAL = Math.hypot(LARGE_SITE.width, LARGE_SITE.depth);
 
 export interface ResearchRenderStats {
     fps: number;
@@ -23,7 +42,31 @@ export interface ResearchRenderStats {
     triangles: number;
 }
 
-/** Three r169 DepthTexture aliasing guard (reused from Scene3D.tsx). */
+/** Computes a tight perspective camera position so the 180x120m warehouse fills the viewport cleanly. */
+function computeLargeOverviewEye(aspect: number, fovDeg = 40): THREE.Vector3 {
+    const dir = new THREE.Vector3(0.32, 0.88, 0.94).normalize();
+    const right = new THREE.Vector3(dir.z, 0, -dir.x).normalize();
+    const up = new THREE.Vector3().crossVectors(dir, right).normalize();
+    const tanV = Math.tan(THREE.MathUtils.degToRad(fovDeg / 2));
+    const tanH = tanV * Math.max(0.5, aspect || 1.6);
+    let dist = 80;
+    const hw = LARGE_WIDTH / 2;
+    const hd = LARGE_DEPTH / 2;
+    for (const x of [-hw, hw]) {
+        for (const z of [-hd, hd]) {
+            for (const y of [0, LARGE_HEIGHT]) {
+                const p = new THREE.Vector3(x, y, z);
+                dist = Math.max(
+                    dist,
+                    p.dot(dir) + Math.max(Math.abs(p.dot(right)) / tanH, Math.abs(p.dot(up)) / tanV),
+                );
+            }
+        }
+    }
+    return new THREE.Vector3(LARGE_WIDTH / 2, 1.5, LARGE_DEPTH / 2).addScaledVector(dir, dist * 0.83);
+}
+
+/** Three r169 DepthTexture aliasing guard (shared with Scene3D.tsx). */
 function IndependentDepthSources() {
     const { composer } = useContext(EffectComposerContext);
     useFrame(() => {
@@ -51,7 +94,7 @@ export function ResearchPostProcessing({ quality }: { quality: RenderQuality }) 
         return (
             <EffectComposer multisampling={0}>
                 <IndependentDepthSources />
-                <N8AO aoRadius={0.7} intensity={1.25} distanceFalloff={0.6} />
+                <N8AO aoRadius={0.75} intensity={1.3} distanceFalloff={0.6} />
                 <Bloom luminanceThreshold={1.2} intensity={0.12} mipmapBlur />
                 <ToneMapping />
                 <SMAA />
@@ -62,7 +105,7 @@ export function ResearchPostProcessing({ quality }: { quality: RenderQuality }) 
         return (
             <EffectComposer multisampling={0}>
                 <IndependentDepthSources />
-                <N8AO halfRes aoRadius={0.6} intensity={1.0} distanceFalloff={0.6} />
+                <N8AO halfRes aoRadius={0.65} intensity={1.05} distanceFalloff={0.6} />
                 <ToneMapping />
                 <SMAA />
             </EffectComposer>
@@ -110,11 +153,9 @@ export function ResearchExposureSync() {
 
 export function AdvancedCameraRig({
     state,
-    adapted,
     reduced,
 }: {
     state: ResearchSnapshot;
-    adapted: AdaptedResearchWarehouse;
     reduced: boolean;
 }) {
     const controls = useRef<OrbitImpl>(null!);
@@ -122,11 +163,14 @@ export function AdvancedCameraRig({
     const walkSpeed = useResearch(s => s.walkSpeed);
     const { camera, size, gl } = useThree();
 
+    const navGrid = useMemo(() => buildNavGrid(layout, 1), []);
+    const obstacles = useMemo(() => cameraObstacles(layout, false), []);
+
     const transition = useRef(false);
     const dragging = useRef(false);
+    const initialSnap = useRef(false);
     const goal = useRef(new THREE.Vector3());
-    const target = useRef(new THREE.Vector3());
-    const offset = useRef(new THREE.Vector3());
+    const target = useRef(new THREE.Vector3(LARGE_WIDTH / 2, 1.5, LARGE_DEPTH / 2));
 
     // First-person walk state
     const keys = useRef(new Set<string>());
@@ -139,15 +183,13 @@ export function AdvancedCameraRig({
     const isOrtho = mode === 'top' || mode === 'isometric';
     const isWalk = mode === 'walk';
     const isFollow = mode === 'follow' || mode === 'first';
-    const diag = Math.hypot(adapted.hall.width, adapted.hall.depth);
 
-    // Initialize camera goal on camera mode/target request changes (never reset on sim ticks!)
+    // Frame the full 180x120m warehouse tightly on camera mode/target changes (never reset on sim ticks)
     useEffect(() => {
         if (isWalk) {
             const prev = useResearch.getState().walkPose;
-            const startX = prev?.x ?? state.config.belt_length_m * 0.45;
-            const startZ = prev?.z ?? 5.5;
-            const safe = clampResearchWalkPoint([startX, startZ], [0, 0], adapted);
+            const start: [number, number] = [prev?.x ?? LARGE_WIDTH / 2, prev?.z ?? 57.0];
+            const safe = nearestWalkPoint(navGrid, start) ?? [90, 57];
             camera.position.set(safe[0], EYE_HEIGHT, safe[1]);
             yaw.current = prev?.yaw ?? 0;
             pitch.current = -0.04;
@@ -156,34 +198,59 @@ export function AdvancedCameraRig({
             return;
         }
 
-        const point = focusPoint(request.target, state);
         const aspect = size.width / Math.max(1, size.height);
-        const span = Math.max(adapted.hall.width, adapted.hall.depth) + 6;
-        const fit = Math.max(1, 1.45 / aspect);
-        target.current.set(...point);
+        const point = largeFocusPoint(request.target, state);
 
         if (mode === 'overview' || mode === 'cinematic') {
-            offset.current.set(span * 0.14 * fit, span * 0.56 * fit, span * 0.62 * fit);
+            target.current.set(LARGE_WIDTH / 2, 1.5, LARGE_DEPTH / 2);
+            goal.current.copy(computeLargeOverviewEye(aspect, 40));
+            if (!initialSnap.current && !isOrtho) {
+                initialSnap.current = true;
+                camera.position.copy(goal.current);
+                if (controls.current) {
+                    controls.current.target.copy(target.current);
+                    controls.current.update();
+                } else {
+                    camera.lookAt(target.current);
+                }
+                transition.current = false;
+                return;
+            }
         } else if (mode === 'top') {
-            offset.current.set(0, span * 0.85 * fit, 0.01);
+            target.current.set(LARGE_WIDTH / 2, 0, LARGE_DEPTH / 2);
+            goal.current.set(LARGE_WIDTH / 2, DIAGONAL * 1.15, LARGE_DEPTH / 2 + 0.01);
+            if (camera instanceof THREE.OrthographicCamera) {
+                camera.zoom = Math.min(
+                    size.width / (LARGE_SITE.width * 1.04),
+                    size.height / (LARGE_SITE.depth * 1.04),
+                );
+                camera.updateProjectionMatrix();
+            }
         } else if (mode === 'isometric') {
-            offset.current.set(span * 0.52, span * 0.58, span * 0.52);
-        } else if (request.target?.kind === 'belt' || request.target?.kind === 'order') {
-            offset.current.set(4, span * 0.4 * fit, span * 0.38 * fit);
+            target.current.set(LARGE_WIDTH / 2, 2, LARGE_DEPTH / 2);
+            goal.current.set(LARGE_WIDTH / 2 + 150, 170, LARGE_DEPTH / 2 + 150);
+            if (camera instanceof THREE.OrthographicCamera) {
+                camera.zoom = Math.min(size.width / (DIAGONAL * 1.02), size.height / (DIAGONAL * 0.72));
+                camera.updateProjectionMatrix();
+            }
         } else {
-            offset.current.set(5.5, request.target?.kind === 'zone' ? 13 : 9, request.target?.kind === 'zone' ? 13 : 10);
+            // Focus on Zone 1..4, Robot, Carrier, Belt, Consolidation, Packing, Dispatch, or Order
+            target.current.set(point[0], 1.5, point[2]);
+            if (request.target?.kind === 'zone') {
+                goal.current.set(point[0] + 18, 46, point[2] + 44);
+            } else if (request.target?.kind === 'robot' || request.target?.kind === 'carrier') {
+                goal.current.set(point[0] + 9, 10, point[2] + 12);
+            } else if (request.target?.kind === 'packing' || request.target?.kind === 'consolidation' || request.target?.kind === 'dispatch') {
+                goal.current.set(point[0] + 14, 24, point[2] + 28);
+            } else {
+                goal.current.copy(computeLargeOverviewEye(aspect, 40));
+            }
         }
-        goal.current.copy(target.current).add(offset.current);
 
-        if (camera instanceof THREE.OrthographicCamera) {
-            const dist = offset.current.length();
-            camera.zoom = Math.max(4, size.height / (dist * 1.15));
-            camera.updateProjectionMatrix();
-        }
         transition.current = true;
         dragging.current = false;
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [request.revision, mode, size.width, size.height, isOrtho]);
+    }, [request.revision, mode, size.width, size.height, isOrtho, camera]);
 
     // First-person Walk input handlers
     useEffect(() => {
@@ -260,9 +327,9 @@ export function AdvancedCameraRig({
             const fwd = Number(isDown('KeyW', 'ArrowUp') || held.has('forward')) - Number(isDown('KeyS', 'ArrowDown') || held.has('back'));
             const right = Number(isDown('KeyD', 'ArrowRight') || held.has('right')) - Number(isDown('KeyA', 'ArrowLeft') || held.has('left'));
             yaw.current += (Number(isDown('KeyE') || held.has('turnRight')) - Number(isDown('KeyQ') || held.has('turnLeft'))) * stepDt * 1.45;
-            const spd = walkSpeed * (isDown('ShiftLeft', 'ShiftRight') ? 1.9 : 1);
+            const spd = walkSpeed * (isDown('ShiftLeft', 'ShiftRight') ? 2.2 : 1);
             const delta = walkDisplacement(fwd, right, yaw.current, spd * stepDt);
-            const next = clampResearchWalkPoint([camera.position.x, camera.position.z], delta, adapted);
+            const next = moveWalkPoint(navGrid, [camera.position.x, camera.position.z], delta);
             camera.position.set(next[0], EYE_HEIGHT, next[1]);
             lookDir.set(
                 Math.sin(yaw.current) * Math.cos(pitch.current),
@@ -278,31 +345,33 @@ export function AdvancedCameraRig({
             return;
         }
 
-        // Robot 1st-Person & 3rd-Person Follow with cameraCollision clamping!
+        // 1st-Person & 3rd-Person Robot Follow on the REAL 180x120m warehouse with rack/wall collision clamping
         if (isFollow) {
             const sel = useResearch.getState().selection;
-            const targetRobotId = request.target?.kind === 'robot'
-                ? request.target.id
-                : sel?.kind === 'robot'
-                    ? sel.id
-                    : state.robots[0]?.id;
+            const targetRobotId =
+                request.target?.kind === 'robot'
+                    ? request.target.id
+                    : sel?.kind === 'robot'
+                        ? sel.id
+                        : state.robots[0]?.id;
             const robot = state.robots.find(r => r.id === targetRobotId);
             if (robot) {
-                const [rx, , rz] = robot.position;
-                const headingZ = robot.state === 'MOVING_TO_PICK' || robot.state === 'PICKING' ? -1 : 1;
+                const { position: [rx, , rz], heading } = mapRobotToLargeWarehouse(robot, state);
+                const dirX = Math.cos(heading);
+                const dirZ = Math.sin(heading);
                 const anchor: Point3 = [rx, 1.55, rz];
                 const k = reduced ? 1 : 1 - Math.exp(-stepDt * 6.5);
                 if (mode === 'first') {
-                    const desiredEye = new THREE.Vector3(rx, 1.88, rz + headingZ * 0.42);
-                    const desiredAim = new THREE.Vector3(rx, 1.68, rz + headingZ * 6.5);
+                    const desiredEye = new THREE.Vector3(rx + dirX * 0.45, 1.9, rz + dirZ * 0.45);
+                    const desiredAim = new THREE.Vector3(rx + dirX * 8.0, 1.72, rz + dirZ * 8.0);
                     camera.position.lerp(desiredEye, k);
                     if (orbit) orbit.target.lerp(desiredAim, k);
                     camera.lookAt(orbit ? orbit.target : desiredAim);
                 } else {
-                    const desiredBoom: Point3 = [rx + 3.6, 3.6, rz - headingZ * 4.4];
-                    const clamped = clampCameraBoom(anchor, desiredBoom, adapted.obstacles);
+                    const desiredBoom: Point3 = [rx - dirX * 5.2 + 1.4, 3.8, rz - dirZ * 5.2 + 2.2];
+                    const clamped = clampCameraBoom(anchor, desiredBoom, obstacles);
                     const desiredEye = new THREE.Vector3(...clamped);
-                    const desiredAim = new THREE.Vector3(rx, 1.25, rz + headingZ * 0.8);
+                    const desiredAim = new THREE.Vector3(rx + dirX * 1.4, 1.35, rz + dirZ * 1.4);
                     camera.position.lerp(desiredEye, k);
                     if (orbit) orbit.target.lerp(desiredAim, k);
                     camera.lookAt(orbit ? orbit.target : desiredAim);
@@ -318,32 +387,35 @@ export function AdvancedCameraRig({
             const k = reduced ? 1 : 1 - Math.exp(-stepDt * 6);
             camera.position.lerp(goal.current, k);
             orbit.target.lerp(target.current, k);
-            if (camera.position.distanceTo(goal.current) < 0.04 && orbit.target.distanceTo(target.current) < 0.04) {
+            if (camera.position.distanceTo(goal.current) < 0.08 && orbit.target.distanceTo(target.current) < 0.08) {
                 transition.current = false;
             }
         }
 
-        // Keep orbit camera comfortably above floor & inside site bounds
-        const p = camera.position.toArray() as Point;
         if (!isOrtho) {
-            camera.position.y = Math.max(1.5, p[1]);
+            camera.position.y = Math.max(1.8, camera.position.y);
         }
         orbit.target.y = Math.max(0, orbit.target.y);
-        orbit.target.x = THREE.MathUtils.clamp(orbit.target.x, adapted.hall.x0, adapted.hall.x1);
-        orbit.target.z = THREE.MathUtils.clamp(orbit.target.z, adapted.hall.z0, adapted.hall.z1);
+        orbit.target.x = THREE.MathUtils.clamp(orbit.target.x, LARGE_SITE.x0, LARGE_SITE.x1);
+        orbit.target.z = THREE.MathUtils.clamp(orbit.target.z, LARGE_SITE.z0, LARGE_SITE.z1);
         orbit.update();
     });
 
     const orbitEnabled = !isWalk && !isFollow;
+    const orthoZoom =
+        mode === 'isometric'
+            ? Math.min(size.width / (DIAGONAL * 1.02), size.height / (DIAGONAL * 0.72))
+            : Math.min(size.width / (LARGE_SITE.width * 1.04), size.height / (LARGE_SITE.depth * 1.04));
 
     return (
         <>
             {isOrtho && (
                 <OrthographicCamera
                     makeDefault
-                    position={[adapted.hall.cx, diag * 0.85, adapted.hall.cz + (mode === 'isometric' ? diag * 0.5 : 0.01)]}
+                    position={[LARGE_WIDTH / 2, DIAGONAL * 1.15, LARGE_DEPTH / 2 + (mode === 'isometric' ? 150 : 0.01)]}
+                    zoom={orthoZoom}
                     near={0.1}
-                    far={diag * 5}
+                    far={DIAGONAL * 5}
                 />
             )}
             <OrbitControls
@@ -351,17 +423,17 @@ export function AdvancedCameraRig({
                 makeDefault
                 enabled={orbitEnabled}
                 enableRotate={!isOrtho}
-                minDistance={4}
-                maxDistance={Math.max(180, diag * 2.5)}
-                maxPolarAngle={mode === 'top' ? 0.001 : Math.PI / 2 - 0.06}
+                minDistance={5}
+                maxDistance={DIAGONAL * 2.2}
+                maxPolarAngle={mode === 'top' ? 0.001 : Math.PI / 2 - 0.05}
                 minPolarAngle={0.0001}
                 enableDamping={!reduced}
                 dampingFactor={0.12}
-                zoomSpeed={0.8}
-                rotateSpeed={0.58}
-                panSpeed={0.75}
+                zoomSpeed={0.85}
+                rotateSpeed={0.6}
+                panSpeed={0.8}
                 autoRotate={mode === 'cinematic' && !reduced}
-                autoRotateSpeed={0.35}
+                autoRotateSpeed={0.25}
                 onStart={() => {
                     dragging.current = true;
                     transition.current = false;

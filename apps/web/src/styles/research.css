@@ -1570,8 +1570,8 @@
 }
 
 .wt-dock-content {
-  height: 365px;
-  max-height: 46dvh;
+  height: 275px;
+  max-height: 35dvh;
   display: flex;
   flex-direction: column;
   overflow: auto;
@@ -2997,12 +2997,18 @@
 }
 
 .lab-guided-bar {
-  flex-shrink: 0;
-  margin: 8px 18px 0;
+  position: fixed;
+  top: 62px;
+  left: 18px;
+  right: 18px;
+  z-index: 41;
+  margin: 0;
   padding: 12px 16px;
   border: 1.5px solid #5eead4;
-  background: linear-gradient(180deg, #ffffff 0%, #f4fbfa 100%);
-  max-height: 250px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(244, 251, 250, 0.98) 100%);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 18px 46px rgba(15, 23, 42, 0.24);
+  max-height: min(300px, 46dvh);
   overflow: auto;
 }
 
@@ -3138,10 +3144,16 @@
 
 .wt-adv-tools {
   gap: 8px;
-  flex-wrap: wrap;
-  min-height: 44px;
-  height: auto !important;
-  padding: 5px 12px !important;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  min-height: 42px;
+  height: 42px !important;
+  padding: 4px 12px !important;
+}
+
+.wt-adv-tools::-webkit-scrollbar {
+  display: none;
 }
 
 .wt-view-tabs {

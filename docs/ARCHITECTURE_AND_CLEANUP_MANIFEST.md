@@ -80,8 +80,8 @@ Every file classification below was verified against static imports, dynamic imp
 | `apps/api/app/research/diagnostics.py` | Exact Equation 1 breakdowns, GWO wolf trace reconstruction, Local Search move diffs, comparable-state Replanning/H3 counterfactuals, stress overrides, and live `agent_orchestration` export. |
 | `apps/api/app/research/arena.py` | Synchronized 5-model (+ optional H3 `simple_repair`) Comparison Arena over identical external realizations. |
 | `apps/api/app/research/reporting.py` | Case persistence, CRN-paired multi-seed background batch runner, and stdlib `PDF`/`CSV`/`JSON`/`SVG` exporters. |
-| `apps/web/src/components/research/scene/researchWarehouseAdapter.ts` | Explicit 1-to-1 authoritative rendering adapter mapping `ResearchSnapshot` to industrial 3D hall, racks, chargers, collision boxes, heatmap cells, and backend-to-3D parity telemetry. |
-| `apps/web/src/components/research/scene/AdvancedWarehouseShell.tsx` | Unified industrial 3D warehouse shell reusing shared `RackInstances` (LOD), `RoomEnvironment` IBL, animated belt, laser merge arches, charging bays, and industrial packing benches. |
+| `apps/web/src/components/research/scene/researchWarehouseAdapter.ts` | Explicit 1-to-1 authoritative rendering adapter mapping `ResearchSnapshot` directly onto the REAL 180×120×14 m large warehouse (`active_layout.json`, 247 racks, Zone 1..Zone 4 quadrants `ZONE_A..D`, 24 exterior/induction/exit conveyors, SORT-01..05, PACK-01..05, 16 chargers, 4 docks) + backend-to-3D parity telemetry. |
+| `apps/web/src/components/research/scene/LargeResearchWarehouse.tsx` | Primary and sole 3D large-warehouse renderer reusing shared `WarehouseShell` (with Zone 1–4 concrete floor stamps), `RackInstances` (all 247 five-level LOD racks), `IndustrialDetails`, 24 animated conveyor segments, industrial workbenches, 16 charging stations, and Zone 1–4 quadrant overlays — strictly driven by Python `ResearchSnapshot` with zero legacy simulation state. |
 | `apps/web/src/components/research/scene/AdvancedCameraRig.tsx` | 8 camera modes (Orbit, Ortho Top-Down, Isometric, First-Person Walk with corridor collision, 1st & 3rd-Person Robot Follow with `clampCameraBoom`, Cinematic), exposure, perf monitor, and quality post-processing. |
 | `apps/web/src/components/research/scene/Research2DMapView.tsx` | Authoritative 2D Plan, live utilization Heatmap, and interactive Mini-Map + Walk hold pad. |
 | `apps/web/src/components/research/scene/AdvancedResearchScene.tsx` | Unified primary 3D Research Warehouse Workbench viewport with Fullscreen & Immersive modes. |
@@ -123,8 +123,10 @@ Every file classification below was verified against static imports, dynamic imp
 | `apps/web/src/components/panels/RightPanels.tsx` | Dead legacy UI panel (sole 5-line `percText` helper migrated into `Modals.tsx`). |
 | `apps/web/src/components/shell/TopBar.tsx` | Dead legacy top bar (0 runtime references). |
 | `apps/web/src/components/research/ResearchScene.tsx` | Superseded simplified research 3D scene; replaced by `AdvancedResearchScene.tsx` after passing 20-step E2E & backend-to-3D parity verification. |
-| `apps/web/src/components/research/scene/WarehouseEnvironment.tsx` | Superseded simplified box floor/zone renderer; replaced by `AdvancedWarehouseShell.tsx`. |
-| `apps/web/src/components/research/scene/FlowResources.tsx` | Superseded simplified conveyor/station renderer; replaced by `AdvancedWarehouseShell.tsx`. |
+| `apps/web/src/components/research/scene/WarehouseEnvironment.tsx` | Superseded simplified box floor/zone renderer. |
+| `apps/web/src/components/research/scene/FlowResources.tsx` | Superseded simplified conveyor/station renderer. |
+| `apps/web/src/components/research/scene/AdvancedWarehouseShell.tsx` | Superseded miniature 84×34 m 4-zone diorama shell; permanently removed and replaced by full-scale 180×120 m `LargeResearchWarehouse.tsx`. |
+| `apps/web/src/components/research/scene/layout.ts` | Superseded miniature-diorama coordinate mapper; permanently removed and replaced by `researchWarehouseAdapter.ts`. |
 | `apps/web/src/components/research/scene/CameraRig.tsx` | Superseded basic orbit-only camera rig; replaced by `AdvancedCameraRig.tsx`. |
 | `apps/web/src/assets/models/ResearchRack.tsx` | Superseded primitive 3-box rack; replaced by shared `RackInstances.tsx` (LOD). |
 

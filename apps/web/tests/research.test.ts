@@ -30,25 +30,63 @@ it('legacy controls send commands and cannot independently advance or reset oper
     expect(send).toHaveBeenCalledTimes(1);
 });
 
-it('maps explicit PACKING item ownership and carrier state cleanly without altering authoritative state', async () => {
+it('maps explicit PACKING item ownership, robots, and carriers directly onto the 180x120m large warehouse without altering authoritative state', async () => {
     const { itemLocation, EVENT_NAMES } = await import('../src/components/research/presentation');
-    const { carrierPosition, packingPosition } = await import('../src/components/research/scene/layout');
+    const {
+        LARGE_WIDTH,
+        LARGE_DEPTH,
+        LARGE_ZONE_BINDINGS,
+        largePackingPosition,
+        mapCarrierToLargeWarehouse,
+        mapRobotToLargeWarehouse,
+        buildSceneParitySnapshot,
+    } = await import('../src/components/research/scene/researchWarehouseAdapter');
     const mockState = {
-        config: { belt_length_m: 48, zones: [{ id: 'Z1', entry_m: 0, robots: 2, buffer_slots: 4, pick_distance_m: 6 }], consolidation_slots: 8, packing_stations: 2 },
-        robots: [],
+        time_s: 12.5,
+        tick: 125,
+        policy: 'gwo_integrated',
+        policy_code: 'P1',
+        config: {
+            belt_length_m: 48,
+            zones: [
+                { id: 'Z1', entry_m: 0, robots: 2, buffer_slots: 4, pick_distance_m: 6 },
+                { id: 'Z2', entry_m: 12, robots: 2, buffer_slots: 4, pick_distance_m: 6 },
+                { id: 'Z3', entry_m: 24, robots: 2, buffer_slots: 4, pick_distance_m: 6 },
+                { id: 'Z4', entry_m: 36, robots: 2, buffer_slots: 4, pick_distance_m: 6 },
+            ],
+            consolidation_slots: 8,
+            packing_stations: 2,
+        },
+        robots: [{ id: 'R1', zone_id: 'Z1', lane: 0, state: 'MOVING_TO_PICK', task_id: 'T:O1:I1', distance_m: 3, position: [0, 0, -6], phase_started_s: 10 }],
         carriers: [{ id: 'C:O1:I1', item_id: 'O1:I1', order_id: 'O1', zone_id: 'Z1', task_id: 'T:O1:I1', state: 'PACKING', position_m: 48, entered_s: 12.5, arrived_s: 60.5 }],
         packing: [{ id: 'P1', order_id: 'O1', item_ids: ['O1:I1'], remaining_s: 8, failed_until_s: null }],
         packages: [],
         consolidation: { reserved_slots: 0, capacity_slots: 8, orders: {} },
+        belt: { stopped: false, reservations: [] },
+        decisions: [],
+        metrics: { completed_orders: 0, open_orders: 1 },
         orders: [],
     } as unknown as SessionFrame['state'];
+    expect(LARGE_WIDTH).toBe(180);
+    expect(LARGE_DEPTH).toBe(120);
+    expect(LARGE_ZONE_BINDINGS.map(b => b.displayName)).toEqual(['Zone 1', 'Zone 2', 'Zone 3', 'Zone 4']);
     expect(itemLocation('PACKING:P1', mockState)).toBe('P1 · paketleme istasyonunda');
     expect(EVENT_NAMES.ORDER_READY_FOR_PACKING).toBeTruthy();
     expect(EVENT_NAMES.PLAN_SELECTED).toBeTruthy();
-    const pos = carrierPosition(mockState.carriers[0], mockState);
-    const stationPos = packingPosition(mockState, 0);
-    expect(pos[0]).toBeCloseTo(stationPos[0] - 0.7);
-    expect(pos[2]).toBeCloseTo(stationPos[2] - 0.45);
+    const carrierPose = mapCarrierToLargeWarehouse(mockState.carriers[0], mockState);
+    const stationPos = largePackingPosition(0);
+    expect(carrierPose.position[0]).toBeCloseTo(stationPos[0] - 1.2);
+    expect(carrierPose.position[2]).toBeCloseTo(stationPos[2]);
+    const robotPose = mapRobotToLargeWarehouse(mockState.robots[0], mockState);
+    expect(robotPose.position[0]).toBeGreaterThan(2);
+    expect(robotPose.position[0]).toBeLessThan(90);
+    expect(robotPose.position[2]).toBeGreaterThan(15);
+    expect(robotPose.position[2]).toBeLessThan(57);
+    const parity = buildSceneParitySnapshot(mockState);
+    expect(parity.scene_kind).toBe('large_warehouse_unified');
+    expect(parity.mini_scene_removed).toBe(true);
+    expect(parity.rack_count).toBe(247);
+    expect(parity.zone_labels).toEqual(['Zone 1 (Z1)', 'Zone 2 (Z2)', 'Zone 3 (Z3)', 'Zone 4 (Z4)']);
 });
 
 it('exposes consistent B1–P1 policy codes, identifiers, and descriptions matching backend specs', async () => {

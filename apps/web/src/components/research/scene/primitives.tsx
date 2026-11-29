@@ -4,7 +4,7 @@ import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import { useResearch } from '../../../state/research';
 import type { Selection } from '../presentation';
-import type { Point } from './layout';
+import type { Point3 as Point } from './researchWarehouseAdapter';
 import { palette } from './theme';
 
 export const box = new THREE.BoxGeometry(1, 1, 1);

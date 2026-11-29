@@ -20,6 +20,13 @@ import { chromium } from 'playwright';
 
 const BASE_URL = process.env.WARETWIN_WEB_URL || 'http://127.0.0.1:5173';
 const API_URL = process.env.WARETWIN_API_URL || 'http://127.0.0.1:8000';
+const SCREENSHOT_DIR = process.env.WARETWIN_SCREENSHOT_DIR || '';
+
+async function maybeShot(page, filename) {
+    if (!SCREENSHOT_DIR) return;
+    fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, filename), fullPage: false });
+}
 
 function resolveChromiumExecutable() {
     if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH && fs.existsSync(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH)) {
@@ -51,7 +58,7 @@ async function waitForServer(url, timeoutMs = 20000) {
         try {
             const res = await fetch(url);
             if (res.ok) return;
-        } catch {}
+        } catch { }
         await new Promise(r => setTimeout(r, 300));
     }
     throw new Error(`Timed out waiting for ${url}`);
@@ -84,6 +91,7 @@ async function run() {
     });
 
     const log = step => console.log(`[E2E] ✓ ${step}`);
+    let createdSessionId = null;
 
     try {
         // ------------------------------------------------------------------
@@ -116,10 +124,14 @@ async function run() {
         await page.getByTestId('control-center-strip').waitFor({ state: 'visible' });
         const sid = await page.evaluate(() => sessionStorage.getItem('waretwin-research-session'));
         assert.ok(sid && sid.length > 4, 'Live Python session created');
+        createdSessionId = sid;
 
-        // Advance simulation (+10 ticks)
+        // Advance simulation (+10 ticks) and collapse floating guide drawer so the 3D warehouse viewport is unobstructed
         await page.getByTestId('guided-step-5').click();
+        await page.waitForTimeout(1000);
+        await page.getByTestId('toolbar-guide-btn').click();
         await page.waitForTimeout(900);
+        await maybeShot(page, '00_large_warehouse_main_dashboard.png');
         log(`2-5. Validated benchmark_4zone + near_capacity + P1 Integrated GWO started (sid=${sid})`);
 
         // ------------------------------------------------------------------
@@ -145,6 +157,15 @@ async function run() {
         const backendState = snapFrame.state;
         const sceneParity = await page.evaluate(() => window.__WARETWIN_RESEARCH_SCENE__);
         assert.ok(sceneParity, 'Unified Advanced 3D Scene must publish SceneParitySnapshot');
+        assert.equal(sceneParity.scene_kind, 'large_warehouse_unified', 'Primary scene must be unified 180x120m large warehouse');
+        assert.equal(sceneParity.mini_scene_removed, true, 'Miniature 4-zone research diorama must be permanently removed');
+        assert.equal(sceneParity.rack_count, 247, 'Large warehouse must render all 247 real industrial racks');
+        assert.deepEqual(sceneParity.layout_dimensions_m, [180, 120, 14], 'Warehouse dimensions must be 180x120x14m');
+        assert.deepEqual(
+            sceneParity.zone_labels,
+            ['Zone 1 (Z1)', 'Zone 2 (Z2)', 'Zone 3 (Z3)', 'Zone 4 (Z4)'],
+            'Large warehouse must map research zones to Zone 1..Zone 4',
+        );
         assert.equal(sceneParity.tick, backendState.tick, '3D tick must equal Python tick');
         assert.equal(sceneParity.time_s, backendState.time_s, '3D time_s must equal Python time_s');
         assert.deepEqual(
@@ -155,10 +176,24 @@ async function run() {
         for (const r of backendState.robots) {
             assert.deepEqual(sceneParity.robot_positions[r.id], r.position, `Robot ${r.id} 3D position must match backend`);
             assert.equal(sceneParity.robot_states[r.id], r.state, `Robot ${r.id} 3D state must match backend`);
+            const wp = sceneParity.robot_world_positions[r.id];
+            assert.ok(wp[0] >= 0 && wp[0] <= 180 && wp[2] >= 0 && wp[2] <= 120, `Robot ${r.id} world pose must sit inside 180x120m hall`);
         }
         assert.equal(sceneParity.belt_stopped, backendState.belt.stopped, '3D belt status must match backend');
         assert.equal(sceneParity.completed_orders, backendState.metrics.completed_orders, '3D completed orders must match backend');
-        log(`Parity. Backend-to-3D exact 1-to-1 parity verified (tick=${sceneParity.tick}, t=${sceneParity.time_s}s, ${sceneParity.robot_ids.length} robots)`);
+
+        // Confirm Zone 1..4 labels are rendered in the large warehouse viewport and ZERO old mini-scene labels exist
+        const sceneDomText = await page.getByTestId('advanced-research-scene').innerText();
+        for (const zLabel of ['Zone 1 (Z1)', 'Zone 2 (Z2)', 'Zone 3 (Z3)', 'Zone 4 (Z4)']) {
+            assert.ok(sceneDomText.includes(zLabel), `3D viewport must display ${zLabel}`);
+        }
+        for (const obsoleteLabel of ['ORTAK KONVEYÖR', 'SEVKİYATA HAZIR', 'HAZIRLAMA AJANI', 'TAMPON 0/4']) {
+            assert.ok(!sceneDomText.includes(obsoleteLabel), `Obsolete mini-scene label "${obsoleteLabel}" must not appear in 3D viewport`);
+        }
+        // Let WebGL frames settle and capture visual proof screenshot #1 (Main Research Lab + 180x120m Large Warehouse + Agent Inspector)
+        await page.waitForTimeout(1200);
+        await maybeShot(page, '01_large_warehouse_3d_overview.png');
+        log(`Parity. Large Warehouse (180x120m, 247 racks, Zone 1-4) & Backend-to-3D 1-to-1 parity verified (tick=${sceneParity.tick}, t=${sceneParity.time_s}s)`);
 
         // ------------------------------------------------------------------
         // Step 8-10: GWO Candidate Evaluation + Mathematical Objective Inspector (Eq. 1)
@@ -193,22 +228,31 @@ async function run() {
         const inspText = await page.locator('.wt-inspector').innerText();
         assert.ok(inspText.includes('Z1-R1'), 'SelectionInspector displays followed robot Z1-R1');
 
-        // Test 2D Plan & Authoritative Heatmap tabs + Walk Mode + Mini-Map + Quality Preset
+        // Test 2D Plan & Authoritative Heatmap tabs + Top-Down Ortho + Walk Mode + Mini-Map + Quality Preset
+        // Collapse bottom dock cleanly so 2D Plan & Top-Down 3D fill the full stage height
+        await page.locator('[data-testid="control-center-dock"] .wt-dock-bar > button').first().click();
+        await page.waitForTimeout(250);
         await page.getByTestId('view-tab-MAP').click();
         await page.getByTestId('research-map-view').waitFor({ state: 'visible' });
+        await page.waitForTimeout(400);
+        await maybeShot(page, '03_large_warehouse_2d_plan.png');
         await page.getByTestId('view-tab-HEATMAP').click();
         await page.getByTestId('research-heatmap-view').waitFor({ state: 'visible' });
         await page.getByTestId('view-tab-3D').click();
         await page.getByTestId('scene-minimap').waitFor({ state: 'visible' });
+        await page.getByTestId('camera-mode-select').selectOption('top');
+        await page.waitForTimeout(1000);
+        await maybeShot(page, '04_large_warehouse_topdown_3d.png');
         await page.getByTestId('camera-mode-select').selectOption('walk');
         await page.waitForTimeout(250);
         await page.getByTestId('camera-mode-select').selectOption('overview');
-        await page.getByTestId('quality-preset-select').selectOption('low');
+        await page.waitForTimeout(700);
 
         // Enter & Exit Immersive Mode and verify active session & tick NEVER reset!
         const tickBeforeImm = await page.evaluate(() => window.__WARETWIN_RESEARCH_SCENE__?.tick);
         await page.getByTestId('scene-immersive-btn').click();
-        await page.waitForTimeout(250);
+        await page.waitForTimeout(900);
+        await maybeShot(page, '02_large_warehouse_immersive_3d.png');
         assert.equal(
             await page.evaluate(() => window.__WARETWIN_RESEARCH_SCENE__?.tick),
             tickBeforeImm,
@@ -216,11 +260,13 @@ async function run() {
         );
         await page.getByTestId('scene-immersive-btn').click();
         await page.waitForTimeout(200);
+        await page.getByTestId('quality-preset-select').selectOption('low');
         log('11-13 & 19. Robot follow, task/battery inspection, 2D Plan/Heatmap, Walk mode, Mini-Map & Immersive/Fullscreen preservation verified');
 
         // ------------------------------------------------------------------
         // Step 14-16: Inject Robot Failure -> Observe Revised Plan -> Physical Recovery
         // ------------------------------------------------------------------
+        await page.locator('[data-testid="control-center-dock"] .wt-dock-bar > button').first().click();
         await page.getByTestId('dock-tab-tools').click();
         await page.getByLabel('Arıza uygulanacak robot').selectOption('Z1-R1');
         await page.locator('.wt-experiment-tools input[type="number"]').fill('5');
@@ -323,14 +369,16 @@ async function run() {
             await page.goto(`${BASE_URL}/${hash}`, { waitUntil: 'networkidle' });
             await page.locator(selector).waitFor({ state: 'visible', timeout: 15000 });
         }
-        const legacyBanner = await page.locator('.warehouse-console').innerText();
-        assert.ok(legacyBanner.includes('İzole Uyumluluk Modu'), '#legacy-warehouse must display explicit isolation banner');
+        await page.locator('.warehouse-console .ww-banner', { hasText: 'İzole Uyumluluk Modu' }).waitFor({ state: 'visible', timeout: 10000 });
         log('Routes. All preserved routes (#models, #shop, #track, #admin, #legacy-warehouse) verified cleanly');
 
         assert.deepEqual(pageErrors, [], `Uncaught page errors: ${pageErrors.join('; ')}`);
         assert.deepEqual(consoleErrors, [], `Console errors: ${consoleErrors.join('; ')}`);
         console.log('\n[E2E] PHASE 14-15 COMPLETE 20-STEP ACCEPTANCE & 3D PARITY SUITE PASSED WITH ZERO ERRORS!\n');
     } finally {
+        if (createdSessionId) {
+            try { await fetch(`${API_URL}/api/research/sessions/${createdSessionId}`, { method: 'DELETE' }); } catch {}
+        }
         await browser.close();
     }
 }

@@ -135,7 +135,19 @@ function IndustrialSign({ sign }: { sign: SignData }) {
 }
 
 /** Integrate per visible floor; yOffset uses the same floor/exploded elevation as racks. */
-export function IndustrialDetails({ lite = false, floor = 1, yOffset = 0, overhead = true }: { lite?: boolean; floor?: number; yOffset?: number; overhead?: boolean }) {
+export function IndustrialDetails({
+  lite = false,
+  floor = 1,
+  yOffset = 0,
+  overhead = true,
+  showSigns = true,
+}: {
+  lite?: boolean;
+  floor?: number;
+  yOffset?: number;
+  overhead?: boolean;
+  showSigns?: boolean;
+}) {
   const data = useMemo(() => buildIndustrialDetails(layout, floor, overhead && !lite), [floor, overhead, lite]);
   const materials = useMemo(() => [
     new THREE.MeshBasicMaterial({ color: "#ffffff", polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
@@ -149,6 +161,6 @@ export function IndustrialDetails({ lite = false, floor = 1, yOffset = 0, overhe
       <DetailInstances instances={batch.steel} material={materials[1]} />
       <DetailInstances instances={batch.lights} material={materials[2]} />
     </group>)}
-    {!lite && data.signs.map(sign => <IndustrialSign key={sign.id} sign={sign} />)}
+    {!lite && showSigns && data.signs.map(sign => <IndustrialSign key={sign.id} sign={sign} />)}
   </group>;
 }

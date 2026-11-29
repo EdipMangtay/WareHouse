@@ -1,13 +1,12 @@
 /**
- * Unified Advanced 3D Research Warehouse Viewport (Phases 7 & 10).
+ * Unified Full-Scale Large Warehouse 3D Research Viewport.
  *
- * Replaces the simplified research warehouse with the full industrial architectural 3D
- * warehouse (RoomEnvironment IBL, ACESFilmic tone mapping, procedural concrete/walls/trusses,
- * shared RackInstances with LOD, HumanoidRobot models, laser-arch merge scanners, industrial
- * packing workbenches, charging bays, N8AO/Bloom/SMAA quality presets, 8 camera modes including
- * Orbit / True Top-Down / Isometric / First-Person Walk / 1st & 3rd Robot Follow / Cinematic,
- * interactive Mini-Map, 2D Plan & Authoritative Heatmap, FPS/Draw-Call monitor, Immersive
- * expansion, and Browser Fullscreen) — strictly bound to Python ResearchSnapshot.
+ * Mounts ONLY the REAL 180 x 120 x 14 m industrial large warehouse (`LargeResearchWarehouse`
+ * with 247 racks, 24 exterior/induction/exit conveyors, Zone 1..Zone 4 full quadrants,
+ * SORT-01..05 consolidation, PACK-01..05 packing, 16 charging stations, and 4 dock doors)
+ * directly driven by the authoritative Python ResearchSnapshot.
+ *
+ * The obsolete miniature 4-zone research diorama has been completely removed.
  */
 import { Component, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Canvas } from '@react-three/fiber';
@@ -22,7 +21,7 @@ import {
 import { fmt, relatedOrder, type SceneLayers } from '../presentation';
 import { Icon } from '../Icon';
 import { Actors } from './Actors';
-import { AdvancedWarehouseShell, IndustrialLightingAndEnv } from './AdvancedWarehouseShell';
+import { IndustrialLightingAndEnv, LargeResearchWarehouse } from './LargeResearchWarehouse';
 import {
     AdvancedCameraRig,
     ResearchExposureSync,
@@ -32,9 +31,10 @@ import {
 } from './AdvancedCameraRig';
 import { Research2DMapView, ResearchWalkPad } from './Research2DMapView';
 import {
-    adaptResearchWarehouse,
-    buildResearchHeatmap,
+    LARGE_ZONE_BINDINGS,
+    buildLargeResearchHeatmap,
     buildSceneParitySnapshot,
+    getZoneBinding,
     type SceneParitySnapshot,
 } from './researchWarehouseAdapter';
 
@@ -48,6 +48,13 @@ const CANVAS_GL = {
     antialias: true,
     powerPreference: 'high-performance' as const,
     toneMapping: THREE.ACESFilmicToneMapping,
+};
+
+const INITIAL_CAMERA = {
+    position: [148, 128, 206] as [number, number, number],
+    fov: 40,
+    near: 0.2,
+    far: 1800,
 };
 
 function useReducedMotion() {
@@ -124,11 +131,10 @@ export const AdvancedResearchScene = memo(function AdvancedResearchScene({
 
     const reduced = useReducedMotion();
     const orderId = useMemo(() => relatedOrder(selection, state), [selection, state]);
-    const adapted = useMemo(() => adaptResearchWarehouse(state), [state]);
-    const heatmapCells = useMemo(() => buildResearchHeatmap(state), [state]);
+    const heatmapCells = useMemo(() => buildLargeResearchHeatmap(state), [state]);
     const parity = useMemo(() => buildSceneParitySnapshot(state), [state]);
 
-    // Publish exact backend-to-3D parity snapshot for live inspection & E2E verification
+    // Publish exact backend-to-large-warehouse parity snapshot for live inspection & E2E verification
     useEffect(() => {
         window.__WARETWIN_RESEARCH_SCENE__ = parity;
         return () => {
@@ -168,16 +174,6 @@ export const AdvancedResearchScene = memo(function AdvancedResearchScene({
         }
     }
 
-    const initialCamera = useMemo(
-        () => ({
-            position: [adapted.hall.cx + 8, 42, adapted.hall.cz + 44] as [number, number, number],
-            fov: 42,
-            near: 0.1,
-            far: 1200,
-        }),
-        [adapted.hall.cx, adapted.hall.cz],
-    );
-
     const dpr: [number, number] | number = quality === 'high' ? [1, 1.5] : quality === 'medium' ? [1, 1.25] : 1;
     const insideCamera = camera.mode === 'walk' || camera.mode === 'follow' || camera.mode === 'first';
     const focus = useResearch.getState().focus;
@@ -187,8 +183,10 @@ export const AdvancedResearchScene = memo(function AdvancedResearchScene({
         <section
             ref={containerRef}
             className={`wt-scene wt-advanced-scene ${immersive ? 'immersive' : ''} ${fullscreen ? 'fullscreen' : ''}`}
-            aria-label="Birleşik gelişmiş 3D araştırma deposu"
+            aria-label="Birleşik büyük 3D araştırma deposu"
             data-testid="advanced-research-scene"
+            data-scene-kind={parity.scene_kind}
+            data-rack-count={parity.rack_count}
             data-parity-time={parity.time_s}
             data-parity-tick={parity.tick}
             data-parity-plan={parity.plan_version ?? ''}
@@ -196,7 +194,7 @@ export const AdvancedResearchScene = memo(function AdvancedResearchScene({
             data-parity-belt-stopped={String(parity.belt_stopped)}
             data-parity-completed={parity.completed_orders}
         >
-            {/* Unified Workbench Scene Toolbar */}
+            {/* Unified Large-Warehouse Research Toolbar */}
             <div className="wt-scene-tools wt-adv-tools">
                 <div className="wt-view-tabs" role="group" aria-label="Görünüm modu">
                     {VIEW_TABS.map(([id, label]) => (
@@ -248,7 +246,7 @@ export const AdvancedResearchScene = memo(function AdvancedResearchScene({
                     >
                         <option value="">Robot takip…</option>
                         {state.robots.map(r => (
-                            <option key={r.id} value={r.id}>{r.id} ({r.state})</option>
+                            <option key={r.id} value={r.id}>{r.id} ({r.zone_id} · {r.state})</option>
                         ))}
                     </select>
 
@@ -261,18 +259,25 @@ export const AdvancedResearchScene = memo(function AdvancedResearchScene({
                             else if (v === 'belt') focus({ kind: 'belt', id: 'BELT' });
                             else if (v === 'consolidation') focus({ kind: 'consolidation', id: 'CONSOLIDATION' });
                             else if (v === 'packing') focus({ kind: 'packing', id: state.packing[0]?.id ?? 'P1' });
+                            else if (v === 'dispatch') focus({ kind: 'dispatch', id: 'DISPATCH' });
                             else if (v === 'overview') focus(null, 'overview');
                             if (viewTab !== '3D') useResearch.getState().setViewTab('3D');
                         }}
                     >
                         <option value="">Odaklan…</option>
-                        <option value="overview">Tüm depo</option>
-                        {state.config.zones.map(z => (
-                            <option key={z.id} value={`zone:${z.id}`}>{z.id} bölgesi</option>
-                        ))}
-                        <option value="belt">Ortak konveyör</option>
-                        <option value="consolidation">Birleştirme alanı</option>
-                        <option value="packing">Paketleme alanı</option>
+                        <option value="overview">Tüm büyük depo (180×120 m)</option>
+                        {state.config.zones.map((z, i) => {
+                            const b = getZoneBinding(z.id, i);
+                            return (
+                                <option key={z.id} value={`zone:${z.id}`}>
+                                    {`${b.displayName} (${z.id}) · ${b.quadrantLabel}`}
+                                </option>
+                            );
+                        })}
+                        <option value="belt">Çevre konveyör hattı</option>
+                        <option value="consolidation">Consolidation · SORT-01..05</option>
+                        <option value="packing">Packing · PACK-01..05</option>
+                        <option value="dispatch">Outbound · Docks</option>
                     </select>
 
                     <select
@@ -337,8 +342,8 @@ export const AdvancedResearchScene = memo(function AdvancedResearchScene({
                         </button>
                     </div>
                     {([
-                        ['labels', 'Operasyon etiketleri'],
-                        ['racks', 'Endüstriyel raflar (LOD)'],
+                        ['labels', 'Zone 1–4 ve istasyon etiketleri'],
+                        ['racks', '247 endüstriyel raf (LOD)'],
                         ['gaps', 'Güvenli takip aralığı'],
                         ['reservations', 'Gelecek geçiş rezervasyonları'],
                     ] as [keyof SceneLayers, string][]).map(([key, label]) => (
@@ -359,7 +364,7 @@ export const AdvancedResearchScene = memo(function AdvancedResearchScene({
                         <input type="checkbox" checked={showMiniMap} onChange={e => useResearch.getState().setShowMiniMap(e.target.checked)} />
                         Mini harita göster
                     </label>
-                    <p>Tüm robot, taşıyıcı, tampon ve rezervasyonlar yalnızca yetkili Python çekirdeğinden üretilir.</p>
+                    <p>Büyük depo (180×120 m, 247 raf) doğrudan yetkili Python araştırma çekirdeğiyle sürülür.</p>
                 </div>
             )}
 
@@ -382,13 +387,13 @@ export const AdvancedResearchScene = memo(function AdvancedResearchScene({
                     </label>
                     <label style={{ flexDirection: 'column', alignItems: 'stretch' }}>
                         <span>Yürüyüş hızı: {walkSpeed.toFixed(1)} m/s</span>
-                        <input type="range" min={1.5} max={9} step={0.5} value={walkSpeed} onChange={e => useResearch.getState().setWalkSpeed(Number(e.target.value))} />
+                        <input type="range" min={1.5} max={12} step={0.5} value={walkSpeed} onChange={e => useResearch.getState().setWalkSpeed(Number(e.target.value))} />
                     </label>
                     <p>Görsel ayarlar simülasyon durumunu veya optimizasyon sonuçlarını asla değiştirmez.</p>
                 </div>
             )}
 
-            {/* Main Viewport Stage: Unified Advanced 3D Canvas OR Authoritative 2D / Heatmap View */}
+            {/* Main Viewport Stage: REAL 180x120m Large Warehouse 3D Canvas OR Authoritative 2D / Heatmap View */}
             <div className="wt-canvas">
                 {viewTab === '3D' ? (
                     <SceneBoundary>
@@ -397,7 +402,7 @@ export const AdvancedResearchScene = memo(function AdvancedResearchScene({
                             shadows={quality !== 'low' ? 'soft' : false}
                             dpr={dpr}
                             gl={CANVAS_GL}
-                            camera={initialCamera}
+                            camera={INITIAL_CAMERA}
                             onPointerMissed={() => {
                                 if (camera.mode !== 'walk') useResearch.getState().select(null);
                             }}
@@ -407,12 +412,11 @@ export const AdvancedResearchScene = memo(function AdvancedResearchScene({
                                 </div>
                             }
                         >
-                            <IndustrialLightingAndEnv adapted={adapted} quality={quality} />
+                            <IndustrialLightingAndEnv quality={quality} insideCamera={insideCamera} />
                             <ResearchExposureSync />
                             <group key={`${generation}-${state.scenario_seed}`}>
-                                <AdvancedWarehouseShell
+                                <LargeResearchWarehouse
                                     state={state}
-                                    adapted={adapted}
                                     layers={layers}
                                     selection={selection}
                                     orderId={orderId}
@@ -434,7 +438,7 @@ export const AdvancedResearchScene = memo(function AdvancedResearchScene({
                                     reduced={reduced}
                                 />
                             </group>
-                            <AdvancedCameraRig state={state} adapted={adapted} reduced={reduced} />
+                            <AdvancedCameraRig state={state} reduced={reduced} />
                             <ResearchPerfCounter onStats={setRenderStats} />
                             <ResearchPostProcessing quality={quality} />
                         </Canvas>
@@ -443,34 +447,32 @@ export const AdvancedResearchScene = memo(function AdvancedResearchScene({
                     <div className="wt-map2d-stage" data-testid={`research-${viewTab.toLowerCase()}-view`}>
                         <Research2DMapView
                             state={state}
-                            adapted={adapted}
                             heatmapCells={heatmapCells}
                             showHeatmap={viewTab === 'HEATMAP'}
                         />
                     </div>
                 )}
 
-                {/* Live Performance + Plan Version HUD */}
+                {/* Live Performance + Facility + Plan Version HUD */}
                 <div className="wt-perf-hud" data-testid="scene-perf-hud">
                     <span className="wt-mono">
-                        {viewTab === '3D' ? `${renderStats.fps} FPS · ${renderStats.calls} DC` : viewTab === 'HEATMAP' ? 'CANLI YOĞUNLUK' : '2B PLAN'}
+                        {viewTab === '3D' ? `${renderStats.fps} FPS · ${renderStats.calls} DC` : viewTab === 'HEATMAP' ? 'CANLI YOĞUNLUK' : '2B BÜYÜK DEPO'}
                     </span>
                     <span className="wt-hud-sep">·</span>
                     <span className="wt-mono">
-                        {state.policy_code} · Plan v{parity.plan_version ?? 0} · t={fmt(state.time_s)}s
+                        180×120 m · {parity.rack_count} raf · {state.policy_code} · Plan v{parity.plan_version ?? 0} · t={fmt(state.time_s)}s
                     </span>
                 </div>
 
-                {/* Interactive Mini-Map & Walk HUD */}
+                {/* Interactive Large-Warehouse Mini-Map & Walk HUD */}
                 {viewTab === '3D' && (showMiniMap || camera.mode === 'walk') && (
-                    <aside className="wt-minimap-dock" aria-label="Canlı depo mini haritası" data-testid="scene-minimap">
+                    <aside className="wt-minimap-dock" aria-label="Canlı büyük depo mini haritası" data-testid="scene-minimap">
                         <header>
-                            <b>MİNİ HARİTA</b>
+                            <b>MİNİ HARİTA · 180×120 m</b>
                             <span>{state.robots.length} robot · {parity.active_carrier_ids.length} taşıyıcı</span>
                         </header>
                         <Research2DMapView
                             state={state}
-                            adapted={adapted}
                             heatmapCells={heatmapCells}
                             showHeatmap={showHeatmap3D}
                             compact
@@ -483,21 +485,26 @@ export const AdvancedResearchScene = memo(function AdvancedResearchScene({
             {state.belt.stopped && (
                 <div className="wt-belt-alert" role="status">
                     <Icon name="alert" />
-                    <b>Konveyör durdu</b>
-                    <span>Mevcut taşıyıcılar bekliyor · girişler kapalı</span>
+                    <b>Çevre konveyörü durdu</b>
+                    <span>Mevcut taşıyıcılar bekliyor · IND-A..D girişleri kapalı</span>
                 </div>
             )}
 
             <div className="wt-scene-legend">
-                <span><i className="carrier" />Ürün taşıyıcısı</span>
-                <span><i className="package" />Müşteri paketi</span>
-                {layers.reservations && <span><i className="reservation" />Gelecek rezervasyon</span>}
-                {orderId && <strong>{orderId} bileşenleri vurgulanıyor</strong>}
+                {LARGE_ZONE_BINDINGS.map(b => (
+                    <span key={b.researchZoneId} style={{ cursor: 'pointer' }} onClick={() => focus({ kind: 'zone', id: b.researchZoneId })}>
+                        <i style={{ background: b.color }} />
+                        {b.displayName} ({b.researchZoneId})
+                    </span>
+                ))}
+                <span><i className="carrier" />Taşıyıcı</span>
+                <span><i className="package" />Paket</span>
+                {orderId && <strong>{orderId} vurgulanıyor</strong>}
             </div>
             <div className="wt-scene-help">
                 {camera.mode === 'walk'
                     ? 'WASD / Oklar: yürü · Sürükle / Q-E: bak · Mini haritaya tıkla: ışınlan'
-                    : 'Sürükle: döndür · Sağ tuş: kaydır · Tekerlek: yaklaş · Nesne: incele'}
+                    : 'Sürükle: döndür · Sağ tuş: kaydır · Tekerlek: yaklaş · Bölge/Nesne: incele'}
             </div>
         </section>
     );

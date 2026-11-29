@@ -37,7 +37,17 @@ function Columns({ height }: { height: number }) {
 }
 
 /** Layout-driven shell; floor joints and safety markings are textures, not extra solids. */
-export function WarehouseShell({ lite = false, cutaway = false, ceiling = false }: { lite?: boolean; cutaway?: boolean; ceiling?:boolean }) {
+export function WarehouseShell({
+  lite = false,
+  cutaway = false,
+  ceiling = false,
+  zoneOverrides,
+}: {
+  lite?: boolean;
+  cutaway?: boolean;
+  ceiling?: boolean;
+  zoneOverrides?: Record<string, { code: string; title: string; subtitle: string; color?: string }>;
+}) {
   const { width: W, depth: D, height: H } = layout.size;
   const wallHeight=cutaway?2.2:H;
   const site = sceneBounds(layout);
@@ -115,14 +125,15 @@ export function WarehouseShell({ lite = false, cutaway = false, ceiling = false 
       return makeTexture(door.canvas);
     });
     const signs = layout.zones.map(zone => {
+      const ov = zoneOverrides?.[zone.id];
       const sign = paint(768, 160), s = sign.ctx;
-      s.fillStyle = "#334955"; s.fillRect(0, 0, 768, 160);
-      s.fillStyle = zone.color; s.fillRect(0, 0, 12, 160);
-      s.font = "700 90px sans-serif"; s.fillText(zone.id, 34, 116);
-      s.fillStyle = "#e8efed"; s.font = "600 30px sans-serif";
-      s.fillText(zone.name.toLocaleUpperCase("tr-TR"), 154, 70, 585);
-      s.fillStyle = "#a8bdc2"; s.font = "400 22px sans-serif";
-      s.fillText(`BÖLGE ${zone.id} · ${(zone.floor ?? 1) === 1 ? "ZEMİN KAT" : `${zone.floor}. KAT`}`, 155, 116);
+      s.fillStyle = "#162936"; s.fillRect(0, 0, 768, 160);
+      s.fillStyle = ov?.color ?? zone.color; s.fillRect(0, 0, 14, 160);
+      s.font = "700 78px sans-serif"; s.fillText(ov?.code ?? zone.id, 32, 112);
+      s.fillStyle = "#f1f5f9"; s.font = "700 32px sans-serif";
+      s.fillText((ov?.title ?? zone.name).toLocaleUpperCase("tr-TR"), 182, 70, 560);
+      s.fillStyle = "#94b4be"; s.font = "500 22px sans-serif";
+      s.fillText(ov?.subtitle ?? `BÖLGE ${zone.id} · ${(zone.floor ?? 1) === 1 ? "ZEMİN KAT" : `${zone.floor}. KAT`}`, 184, 116);
       return makeTexture(sign.canvas);
     });
     const staging = paint(512, 512), s = staging.ctx;
@@ -135,7 +146,7 @@ export function WarehouseShell({ lite = false, cutaway = false, ceiling = false 
       s.beginPath(); s.moveTo(x, 150); s.lineTo(x, 350); s.moveTo(x - 17, 174); s.lineTo(x, 150); s.lineTo(x + 17, 174); s.stroke();
     }
     return { floor: floorMap, bump, wallX, wallZ, doors, signs, staging: makeTexture(staging.canvas) };
-  }, [W, D]);
+  }, [W, D, zoneOverrides]);
   useEffect(() => () => {
     [textures.floor, textures.bump, textures.wallX, textures.wallZ, textures.staging, ...textures.doors, ...textures.signs].forEach(texture => texture.dispose());
   }, [textures]);

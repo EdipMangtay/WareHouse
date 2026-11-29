@@ -30,16 +30,16 @@ interface PersistedViewPrefs {
     dockHeight: number;
 }
 
-const PREFS_KEY = 'waretwin-research-workspace-v1';
+const PREFS_KEY = 'waretwin-research-workspace-v2';
 const DEFAULT_PREFS: PersistedViewPrefs = {
     quality: 'medium',
     cutaway: true,
     exposure: 1.05,
     walkSpeed: 4.5,
     showMiniMap: true,
-    leftWidth: 272,
-    rightWidth: 344,
-    dockHeight: 350,
+    leftWidth: 248,
+    rightWidth: 296,
+    dockHeight: 220,
 };
 
 function loadPrefs(): PersistedViewPrefs {
