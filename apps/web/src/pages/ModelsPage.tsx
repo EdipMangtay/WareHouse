@@ -222,11 +222,12 @@ export default function ModelsPage() {
                 </a>
                 <nav className="mp-nav" aria-label="Platform görünümleri">
                     <a href="#models" className="active">Modeller</a>
-                    <a href="#research">3D Laboratuvar</a>
-                    <a href="#warehouse">Büyük Depo</a>
+                    <a href="#arena">5-Model Arena</a>
+                    <a href="#research">3D Araştırma Deposu</a>
                     <a href="#shop">Mağaza</a>
                     <a href="#track">Takip</a>
                     <a href="#admin">Operasyon</a>
+                    <a href="#legacy-warehouse">Uyumluluk</a>
                 </nav>
                 <div className="mp-header-actions">
                     <button className="wt-primary" disabled={sandboxBusy} onClick={openIn3DLab}>

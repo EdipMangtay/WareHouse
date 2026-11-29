@@ -8,10 +8,14 @@ export const ResearchToolbar = memo(function ResearchToolbar({
     session,
     setup,
     openComparison,
+    toggleGuide,
+    guideOpen = false,
 }: {
     session: ResearchSession;
     setup: () => void;
     openComparison: () => void;
+    toggleGuide?: () => void;
+    guideOpen?: boolean;
 }) {
     const { frame, busy, connected, send, policyDetails, interruptionModes } = session;
     const [speed, setSpeed] = useState(frame?.speed ?? 1);
@@ -76,13 +80,26 @@ export const ResearchToolbar = memo(function ResearchToolbar({
             <button className="wt-icon-button" title="Genel depo görünümü" aria-label="Genel depo görünümü" onClick={() => useResearch.getState().focus(null, 'overview')}>
                 <Icon name="home"/>
             </button>
+            {toggleGuide && (
+                <button
+                    onClick={toggleGuide}
+                    data-testid="toolbar-guide-btn"
+                    className={`wt-config-button ${guideOpen ? 'active' : ''}`}
+                    title="12 adımlı rehberli araştırma akışı"
+                >
+                    <Icon name="check"/><span>Rehber (12)</span>
+                </button>
+            )}
+            <a href="#arena" className="wt-toolbar-link wt-config-button" data-testid="toolbar-arena-link" title="5 modeli aynı tohumda senkronize kıyasla">
+                <Icon name="play"/><span>Arena</span>
+            </a>
             <a href="#models" className="wt-toolbar-link wt-config-button" title="Modelleri ve depoyu nasıl yönettiklerini incele">
                 <Icon name="layers"/><span>Modeller</span>
             </a>
             <button onClick={openComparison} className="wt-config-button" title="Doğrulanmış 30-tohum deney karşılaştırma panosu">
                 <Icon name="list"/><span>Deney Sonuçları</span>
             </button>
-            <button onClick={setup} className="wt-config-button">
+            <button onClick={setup} className="wt-config-button" data-testid="toolbar-setup-btn">
                 <Icon name="settings"/><span>Yapılandır</span>
             </button>
         </div>

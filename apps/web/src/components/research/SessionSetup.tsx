@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { InterruptionMode, Policy, PredictorName } from '../../../../../packages/contracts/research';
+import type { InterruptionMode, Policy, PredictorName, StressConfig } from '../../../../../packages/contracts/research';
 import type { ResearchSession } from './useResearchSession';
 import { useFocusTrap } from '../ui/useFocusTrap';
 import { Icon } from './Icon';
@@ -14,8 +14,37 @@ import {
     SCENARIO_NAMES,
 } from './presentation';
 
+type WarehouseConfigProfile = 'benchmark_4zone' | 'expanded_4zone' | 'tight_stress_4zone';
+
+const WAREHOUSE_PROFILES: Record<WarehouseConfigProfile, { label: string; note: string; stress?: StressConfig }> = {
+    benchmark_4zone: {
+        label: 'Doğrulanmış 4-Bölge Bilimsel Kıyaslama Deposu (v1.0.0)',
+        note: '2.700 koşuluk dondurulmuş protokol ile birebir aynı fiziksel geometri (4 bölge, senaryo tanımlı kapasiteler).',
+    },
+    expanded_4zone: {
+        label: 'Genişletilmiş 4-Bölge Yüksek Kapasite Deposu (3 robot/bölge · 6 tampon · 16 birl.)',
+        note: 'Yapılandırılabilir yüksek kapasiteli varyant. Dondurulmuş 2.700 koşuluk kıyaslama yalnızca v1.0.0 temel topolojisini doğrular.',
+        stress: {
+            robots_per_zone: 3,
+            buffer_slots_per_zone: 6,
+            consolidation_slots: 16,
+            packing_stations: 3,
+        },
+    },
+    tight_stress_4zone: {
+        label: 'Dar Kapasiteli Stres Deposu (2 tampon/bölge · 8 birl. · yoğun talep)',
+        note: 'Tampon geri basıncı ve birleştirme darboğazlarını gözlemlemek için sıkılaştırılmış kapasite yapılandırması.',
+        stress: {
+            buffer_slots_per_zone: 2,
+            consolidation_slots: 8,
+            multi_zone_ratio: 0.85,
+        },
+    },
+};
+
 export function SessionSetup({ session, close }: { session: ResearchSession; close: () => void }) {
     const state = session.frame?.state;
+    const [warehouseProfile, setWarehouseProfile] = useState<WarehouseConfigProfile>('benchmark_4zone');
     const [scenario, setScenario] = useState(state?.scenario ?? 'multi_zone');
     const [policy, setPolicy] = useState<Policy>(state?.policy ?? 'gwo_integrated');
     const [interruptionMode, setInterruptionMode] = useState<InterruptionMode>(state?.interruption_mode ?? 'replanning');
@@ -56,6 +85,7 @@ export function SessionSetup({ session, close }: { session: ResearchSession; clo
         <p>Aynı fiziksel depo kuralları altında senaryo, algoritma, tahminleyici ve arama parametrelerini yapılandırın.</p>
         <form onSubmit={async e => {
             e.preventDefault();
+            const profileStress = WAREHOUSE_PROFILES[warehouseProfile].stress;
             const payload = {
                 scenario,
                 policy,
@@ -69,9 +99,23 @@ export function SessionSetup({ session, close }: { session: ResearchSession; clo
                 ...(optNum(planningHorizon) !== undefined ? { planning_horizon_s: optNum(planningHorizon) } : {}),
                 ...(optNum(replanInterval) !== undefined ? { replan_s: optNum(replanInterval) } : {}),
                 ...(optNum(commitmentS) !== undefined ? { commitment_s: optNum(commitmentS) } : {}),
+                ...(profileStress ? { stress_config: profileStress } : {}),
             };
             if (await session.create(payload)) close();
         }}>
+            <label>Depo yapılandırması
+                <select
+                    data-testid="setup-warehouse-profile"
+                    value={warehouseProfile}
+                    onChange={e => setWarehouseProfile(e.target.value as WarehouseConfigProfile)}
+                >
+                    {Object.entries(WAREHOUSE_PROFILES).map(([id, p]) => (
+                        <option key={id} value={id}>{p.label}</option>
+                    ))}
+                </select>
+            </label>
+            <p className="wt-muted">{WAREHOUSE_PROFILES[warehouseProfile].note}</p>
+
             <label>Senaryo
                 <select value={scenario} onChange={e => setScenario(e.target.value)}>
                     {(session.scenarios.length ? session.scenarios : Object.keys(SCENARIO_NAMES)).map(s => (

@@ -548,6 +548,27 @@ export type CommandPayload = {
 export type ResearchCommand = CommandPayload & {
     command_id: string;
 };
+export interface ScheduledFault {
+    kind: 'ROBOT_FAILURE' | 'BELT_STOP' | 'PACKING_FAILURE';
+    target?: string | null;
+    at_s: number;
+    duration_s: number;
+}
+export interface StressConfig {
+    order_count?: number;
+    arrival_interval_s?: number;
+    multi_zone_ratio?: number;
+    zone_weights?: [number, number, number, number];
+    robots_per_zone?: number;
+    buffer_slots_per_zone?: number;
+    consolidation_slots?: number;
+    packing_stations?: number;
+    packing_s?: number;
+    belt_speed_mps?: number;
+    safe_gap_m?: number;
+    preparation_cv?: number;
+    scheduled_faults?: ScheduledFault[];
+}
 export interface CreateSession {
     scenario: string;
     scenario_seed: number;
@@ -561,4 +582,35 @@ export interface CreateSession {
     planning_horizon_s?: number;
     replan_s?: number;
     commitment_s?: number;
+    stress_config?: StressConfig | null;
+}
+export interface CreateArena {
+    scenario: string;
+    scenario_seed: number;
+    algorithm_seed: number;
+    interruption_mode?: InterruptionMode;
+    include_simple_repair?: boolean;
+    predictor?: PredictorName;
+    search_budget: number;
+    population_size?: number;
+    time_limit_ms?: number;
+    stress_config?: StressConfig | null;
+}
+export interface SaveCaseRequest {
+    name: string;
+    notes?: string;
+}
+export interface BatchExperimentRequest {
+    scenario: string;
+    policies?: Policy[];
+    seeds: number;
+    seed_start?: number;
+    algorithm_seed?: number;
+    search_budget?: number;
+    population_size?: number;
+    interruption_mode?: InterruptionMode;
+    include_simple_repair_h3?: boolean;
+    predictor?: PredictorName;
+    stress_config?: StressConfig | null;
+    case_id?: string | null;
 }

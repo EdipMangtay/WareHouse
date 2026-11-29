@@ -8,11 +8,18 @@ import { useEffect, useMemo, useState } from "react";
 import { STATUS_COLOR, layout, tickToClock, useStore } from "../../state/store";
 import { simControl } from "../../simulation/runner";
 import { API_URL } from "../../services/ws";
-import type { TwinEvent, TaskPriority, TaskType } from "../../schema/twin_state";
+import type { RobotState, TwinEvent, TaskPriority, TaskType } from "../../schema/twin_state";
 import { Dot } from "../ui/primitives";
 import { useFocusTrap } from "../ui/useFocusTrap";
-import { percText } from "../panels/RightPanels";
 import { taskError } from "../../simulation/rules";
+
+function percText(r: RobotState): string {
+  const P = r.perception;
+  if (!P || P.state === "OFF") return "OFF";
+  const dyn = P.obstacles.find((o) => o.kind !== "RACK");
+  const who = dyn ? ` · ${dyn.id} ${dyn.distance_m.toFixed(1)} m` : "";
+  return `${P.state} · ahead ${P.ahead_m.toFixed(1)} m${who}`;
+}
 
 export function Modals() {
   const modal = useStore((s) => s.modal);

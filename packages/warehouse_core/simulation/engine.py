@@ -5,6 +5,7 @@ import random
 from time import perf_counter
 
 from warehouse_core.domain.models import ACTIVE_ROBOT_TASK_STATES, State, Robot, PackingStation, Order, Item, PickTask
+from warehouse_core.coordination.coordinator import GlobalCoordinator
 from warehouse_core.coordination.zone import ZoneAgent
 from warehouse_core.optimization.representation import Priorities
 from warehouse_core.planning.reservations import ReservationBook
@@ -40,6 +41,7 @@ class Simulation:
         self.state = State()
         self.zones = {z.id: z for z in self.config.zones}
         self.agents = [ZoneAgent(z.id) for z in self.config.zones]
+        self.coordinator = GlobalCoordinator(self)
         self.state.local_buffers = {z.id: [] for z in self.config.zones}
         self.state.robots = {f"{z.id}-R{i+1}": Robot(f"{z.id}-R{i+1}", z.id, i)
                              for z in self.config.zones for i in range(z.robots)}
@@ -89,6 +91,7 @@ class Simulation:
         clone.search_rng = None
         clone.zones = self.zones
         clone.agents = self.agents
+        clone.coordinator = GlobalCoordinator(clone, max_cycles=0)
         clone.state = self.state.clone()
         clone.zone_robots = {
             z.id: tuple(

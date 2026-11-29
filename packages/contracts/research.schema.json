@@ -475,6 +475,249 @@
     ]
   },
   "create": {
+    "$defs": {
+      "ScheduledFault": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "ROBOT_FAILURE",
+              "BELT_STOP",
+              "PACKING_FAILURE"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Target"
+          },
+          "at_s": {
+            "maximum": 3600.0,
+            "minimum": 0.0,
+            "title": "At S",
+            "type": "number"
+          },
+          "duration_s": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 600.0,
+            "title": "Duration S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "at_s",
+          "duration_s"
+        ],
+        "title": "ScheduledFault",
+        "type": "object"
+      },
+      "StressConfig": {
+        "additionalProperties": false,
+        "description": "Explicit physical & demand scenario overrides (requires a new session).",
+        "properties": {
+          "order_count": {
+            "anyOf": [
+              {
+                "maximum": 200,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Order Count"
+          },
+          "arrival_interval_s": {
+            "anyOf": [
+              {
+                "maximum": 120.0,
+                "minimum": 0.5,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Arrival Interval S"
+          },
+          "multi_zone_ratio": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Multi Zone Ratio"
+          },
+          "zone_weights": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Zone Weights"
+          },
+          "robots_per_zone": {
+            "anyOf": [
+              {
+                "maximum": 6,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Robots Per Zone"
+          },
+          "buffer_slots_per_zone": {
+            "anyOf": [
+              {
+                "maximum": 16,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Buffer Slots Per Zone"
+          },
+          "consolidation_slots": {
+            "anyOf": [
+              {
+                "maximum": 48,
+                "minimum": 4,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Consolidation Slots"
+          },
+          "packing_stations": {
+            "anyOf": [
+              {
+                "maximum": 8,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Packing Stations"
+          },
+          "packing_s": {
+            "anyOf": [
+              {
+                "maximum": 60.0,
+                "minimum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Packing S"
+          },
+          "belt_speed_mps": {
+            "anyOf": [
+              {
+                "maximum": 2.0,
+                "minimum": 0.5,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Belt Speed Mps"
+          },
+          "safe_gap_m": {
+            "anyOf": [
+              {
+                "maximum": 3.0,
+                "minimum": 0.2,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Safe Gap M"
+          },
+          "preparation_cv": {
+            "anyOf": [
+              {
+                "maximum": 0.8,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Preparation Cv"
+          },
+          "scheduled_faults": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/$defs/ScheduledFault"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Scheduled Faults"
+          }
+        },
+        "title": "StressConfig",
+        "type": "object"
+      }
+    },
     "additionalProperties": false,
     "properties": {
       "scenario": {
@@ -599,6 +842,17 @@
         ],
         "default": null,
         "title": "Commitment S"
+      },
+      "stress_config": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/StressConfig"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
       }
     },
     "title": "CreateSession",

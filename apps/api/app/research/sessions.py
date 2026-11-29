@@ -1,38 +1,48 @@
 from __future__ import annotations
 import asyncio
 from collections import OrderedDict
-from dataclasses import replace
 import json
 from pathlib import Path
 from time import monotonic
+from typing import Any
 import uuid
 
 from contracts.research import CreateSession, SessionFrame
+from warehouse_core.optimization.representation import Priorities
 from warehouse_core.simulation.engine import Simulation
-from warehouse_core.simulation.scenario import load_scenario
 from warehouse_core.telemetry.artifacts import save_run, version_info
+
+from .arena import ArenaRegistry
+from .diagnostics import (
+    build_scenario_with_stress,
+    compute_agent_orchestration_payload,
+    compute_workload_telemetry,
+    enrich_diagnostics_with_realized,
+    step_engine_with_diagnostics,
+)
+from .reporting import BatchRegistry
 
 ROOT = Path(__file__).resolve().parents[4]
 
 
 class Session:
     def __init__(self, request: CreateSession, output: Path, version: dict):
-        path = ROOT/"experiments/scenarios"/f"{request.scenario}.json"
+        path = ROOT / "experiments/scenarios" / f"{request.scenario}.json"
         if not path.is_file():
             raise ValueError("unknown scenario")
         self.id = uuid.uuid4().hex
-        scenario = load_scenario(path, request.scenario_seed)
-        overrides: dict[str, float] = {}
-        if request.planning_horizon_s is not None:
-            overrides["planning_horizon_s"] = request.planning_horizon_s
-        if request.replan_s is not None:
-            overrides["replan_s"] = request.replan_s
-        if request.commitment_s is not None:
-            overrides["commitment_s"] = request.commitment_s
-        if overrides:
-            scenario = replace(scenario, config=replace(scenario.config, **overrides))
+        stress = request.stress_config.model_dump(exclude_none=True) if request.stress_config else None
+        scenario = build_scenario_with_stress(
+            path,
+            request.scenario_seed,
+            planning_horizon_s=request.planning_horizon_s,
+            replan_s=request.replan_s,
+            commitment_s=request.commitment_s,
+            stress_config=stress,
+        )
         self.request, self.scenario = request, scenario
         self.engine = self._new_engine()
+        self.diagnostics: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self.paused, self.speed, self.accumulator = True, 1.0, 0.0
         self.revision, self.generation = 0, 0
         self.lock = asyncio.Lock()
@@ -56,17 +66,47 @@ class Session:
             predictor=r.predictor,
         )
 
+    def _step_one_with_diagnostics(self) -> None:
+        step_engine_with_diagnostics(self.engine, self.diagnostics, max_entries=60)
+
+    def _step_n(self, count: int) -> None:
+        for _ in range(count):
+            self._step_one_with_diagnostics()
+
+    def diagnostics_payload(self) -> dict[str, Any]:
+        self.last_access = monotonic()
+        return dict(
+            session_id=self.id,
+            revision=self.revision,
+            generation=self.generation,
+            time_s=self.engine.now,
+            policy=self.engine.policy,
+            interruption_mode=self.engine.interruption_mode,
+            predictor=self.engine.predictor_name,
+            core_source_sha256=self.version.get("core_source_sha256"),
+            workload=compute_workload_telemetry(self.engine),
+            agent_orchestration=compute_agent_orchestration_payload(self.engine),
+            decisions=enrich_diagnostics_with_realized(self.diagnostics, self.engine),
+        )
+
     def frame(self):
         self.last_access = monotonic()
-        return SessionFrame(session_id=self.id, revision=self.revision, generation=self.generation,
-                            paused=self.paused, speed=self.speed, error=self.error, state=self.engine.snapshot()).model_dump()
+        return SessionFrame(
+            session_id=self.id,
+            revision=self.revision,
+            generation=self.generation,
+            paused=self.paused,
+            speed=self.speed,
+            error=self.error,
+            state=self.engine.snapshot(),
+        ).model_dump()
 
     def archive(self):
         if self.archived_revision == self.revision:
             return
-        path = self.output/f"{self.id}-g{self.generation}-r{self.revision}"
+        path = self.output / f"{self.id}-g{self.generation}-r{self.revision}"
         save_run(self.engine, path, self.version)
-        (path/"commands.jsonl").write_text("".join(json.dumps(c)+"\n" for c in self.commands))
+        (path / "commands.jsonl").write_text("".join(json.dumps(c) + "\n" for c in self.commands))
         self.archived_revision = self.revision
 
     async def command(self, command):
@@ -81,7 +121,7 @@ class Session:
             if action == "STEP":
                 if not self.paused:
                     raise ValueError("pause before stepping")
-                await asyncio.to_thread(self.engine.step, command.ticks)
+                await asyncio.to_thread(self._step_n, command.ticks)
             elif action == "PLAY":
                 if self.error:
                     raise ValueError("reset session after a simulation error")
@@ -92,6 +132,7 @@ class Session:
             elif action == "RESET":
                 await asyncio.to_thread(self.archive)
                 self.engine = self._new_engine()
+                self.diagnostics.clear()
                 self.paused, self.accumulator, self.error = True, 0, None
                 self.generation += 1
                 self.commands = []
@@ -107,8 +148,14 @@ class Session:
             elif action == "ADD_ORDER":
                 if command.order_id in {o["id"] for o in self.scenario.orders}:
                     raise ValueError("order ID is reserved by the scenario")
-                self.engine.add_order(dict(id=command.order_id, zones=command.zones,
-                    arrival_s=self.engine.now, due_s=self.engine.now+command.due_after_s))
+                self.engine.add_order(
+                    dict(
+                        id=command.order_id,
+                        zones=command.zones,
+                        arrival_s=self.engine.now,
+                        due_s=self.engine.now + command.due_after_s,
+                    )
+                )
             self.commands.append(dict(at_s=at, generation=self.generation, **body))
             self.seen[command.command_id] = body
             if len(self.seen) > 4096:
@@ -121,7 +168,7 @@ class Session:
         for _ in range(count):
             if self.engine.finished or self.engine.now >= self.scenario.horizon_s:
                 break
-            self.engine.step(1)
+            self._step_one_with_diagnostics()
             stepped += 1
             if self.engine.finished or self.engine.now >= self.scenario.horizon_s:
                 break
@@ -133,15 +180,15 @@ class Session:
             while True:
                 await asyncio.sleep(0.05)
                 current = monotonic()
-                dt, last = min(0.25, current-last), current
+                dt, last = min(0.25, current - last), current
                 async with self.lock:
                     if self.paused:
                         continue
-                    self.accumulator += dt*self.speed
-                    count = min(4, int(self.accumulator/self.engine.config.tick_s))
+                    self.accumulator += dt * self.speed
+                    count = min(4, int(self.accumulator / self.engine.config.tick_s))
                     if count:
                         stepped = await asyncio.to_thread(self._step_bounded, count)
-                        self.accumulator = max(0.0, self.accumulator - stepped*self.engine.config.tick_s)
+                        self.accumulator = max(0.0, self.accumulator - stepped * self.engine.config.tick_s)
                         if stepped:
                             self.revision += 1
                         if self.engine.finished or self.engine.now >= self.scenario.horizon_s:
@@ -158,7 +205,9 @@ class Session:
 class SessionRegistry:
     def __init__(self, output: Path | None = None):
         self.sessions: dict[str, Session] = {}
-        self.output = output or ROOT/"experiments/results/live"
+        self.arenas = ArenaRegistry()
+        self.batches = BatchRegistry()
+        self.output = output or ROOT / "experiments/results/live"
         self.version = None
         self._lock = asyncio.Lock()
 
@@ -200,4 +249,4 @@ class SessionRegistry:
         async with self._lock:
             for sid in list(self.sessions):
                 await self._delete_unlocked(sid)
-
+        await self.arenas.close()

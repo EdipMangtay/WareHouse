@@ -127,8 +127,18 @@ function RackBatch({ data, materials, castShadow }: { data: RackBatchData; mater
 }
 
 /** Four material draws per visible near bucket; three for distant buckets, excluding shadow passes. */
-export function RackInstances({ castShadow = true, floor = 1, yOffset = 0 }: { castShadow?: boolean; floor?: number; yOffset?: number }) {
-  const data = useMemo(() => buildRackBatches(layout.racks, floor), [floor]);
+export function RackInstances({
+  castShadow = true,
+  floor = 1,
+  yOffset = 0,
+  racks = layout.racks,
+}: {
+  castShadow?: boolean;
+  floor?: number;
+  yOffset?: number;
+  racks?: readonly LayoutRack[];
+}) {
+  const data = useMemo(() => buildRackBatches(racks, floor), [racks, floor]);
   const materials = useMemo(() => [
     new THREE.MeshStandardMaterial({ color: "#34566c", roughness: 0.38, metalness: 0.55 }),
     new THREE.MeshStandardMaterial({ color: "#d6a04c", roughness: 0.48, metalness: 0.42 }),

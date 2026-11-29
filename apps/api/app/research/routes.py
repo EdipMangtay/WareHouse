@@ -6,16 +6,61 @@ import re
 import tempfile
 from zipfile import ZipFile, ZIP_DEFLATED
 
-from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
-from contracts.research import CatalogResponse, Command, CreateSession, SessionFrame
+from contracts.research import (
+    BatchExperimentRequest,
+    CatalogResponse,
+    Command,
+    CreateArena,
+    CreateSession,
+    SaveCaseRequest,
+    SessionFrame,
+)
 from warehouse_core.policies import INTERRUPTION_MODES, INTERRUPTION_MODE_SPECS, POLICIES, POLICY_SPECS
 from warehouse_core.prediction import PREDICTORS
 from warehouse_core.telemetry.artifacts import save_run
 from app.guard import origin_allowed
+from .reporting import (
+    build_session_report,
+    export_report_csv,
+    export_report_json,
+    export_report_pdf,
+    export_report_svg,
+    list_saved_cases,
+    save_live_case,
+)
 from .sessions import SessionRegistry, ROOT
 
 _SAFE_SVG_NAME = re.compile(r"^[A-Za-z0-9_-]+\.svg$")
+
+
+def _render_report_response(report: dict, fmt: str, filename_base: str) -> Response:
+    if fmt == "json":
+        return Response(
+            export_report_json(report),
+            media_type="application/json",
+            headers={"Content-Disposition": f'attachment; filename="{filename_base}.json"'},
+        )
+    if fmt == "csv":
+        return Response(
+            export_report_csv(report),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{filename_base}.csv"'},
+        )
+    if fmt == "svg":
+        return Response(
+            export_report_svg(report),
+            media_type="image/svg+xml",
+            headers={"Content-Disposition": f'attachment; filename="{filename_base}.svg"'},
+        )
+    if fmt == "pdf":
+        return Response(
+            export_report_pdf(report),
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="{filename_base}.pdf"'},
+        )
+    raise HTTPException(400, f"unsupported export format: {fmt}")
 
 
 def create_router(registry: SessionRegistry):
@@ -25,6 +70,11 @@ def create_router(registry: SessionRegistry):
         if sid not in registry.sessions:
             raise HTTPException(404, "unknown session")
         return registry.sessions[sid]
+
+    def get_arena(aid):
+        if aid not in registry.arenas.arenas:
+            raise HTTPException(404, "unknown arena")
+        return registry.arenas.arenas[aid]
 
     @router.get("/catalog", response_model=CatalogResponse)
     async def catalog():
@@ -74,6 +124,12 @@ def create_router(registry: SessionRegistry):
         async with session.lock:
             return session.frame()
 
+    @router.get("/sessions/{sid}/diagnostics")
+    async def session_diagnostics(sid: str):
+        session = get(sid)
+        async with session.lock:
+            return session.diagnostics_payload()
+
     @router.post("/sessions/{sid}/commands", response_model=SessionFrame)
     async def command(sid: str, body: Command):
         try:
@@ -91,20 +147,111 @@ def create_router(registry: SessionRegistry):
         session = get(sid)
         async with session.lock:
             with tempfile.TemporaryDirectory(prefix="waretwin-export-") as tmp:
-                directory = Path(tmp)/"run"
+                directory = Path(tmp) / "run"
                 save_run(session.engine, directory, session.version)
-                (directory/"commands.jsonl").write_text("".join(json.dumps(c)+"\n" for c in session.commands))
+                (directory / "commands.jsonl").write_text("".join(json.dumps(c) + "\n" for c in session.commands))
                 output = BytesIO()
                 with ZipFile(output, "w", ZIP_DEFLATED) as archive:
                     for path in sorted(directory.iterdir()):
                         archive.write(path, path.name)
-                return Response(output.getvalue(), media_type="application/zip",
-                    headers={"Content-Disposition": f'attachment; filename="waretwin-{sid}.zip"'})
+                return Response(
+                    output.getvalue(),
+                    media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="waretwin-{sid}.zip"'},
+                )
+
+    @router.get("/sessions/{sid}/report")
+    async def session_report(sid: str, format: str = Query(default="json", pattern="^(json|csv|svg|pdf)$")):
+        session = get(sid)
+        async with session.lock:
+            report = build_session_report(session)
+        return _render_report_response(report, format, f"waretwin-session-{sid[:8]}")
+
+    @router.post("/sessions/{sid}/save-case", status_code=201)
+    async def save_case(sid: str, body: SaveCaseRequest):
+        session = get(sid)
+        async with session.lock:
+            try:
+                return await asyncio.to_thread(save_live_case, session, body)
+            except (ValueError, OSError) as error:
+                raise HTTPException(400, str(error)) from error
+
+    @router.get("/cases")
+    async def cases():
+        return {"cases": await asyncio.to_thread(list_saved_cases)}
+
+    # ------------------------------------------------------------------
+    # Multi-Model Synchronized Comparison Arena (Module 6)
+    # ------------------------------------------------------------------
+    @router.post("/arenas", status_code=201)
+    async def create_arena(body: CreateArena):
+        try:
+            arena = await registry.arenas.create(body)
+            return arena.frame()
+        except (ValueError, TypeError) as error:
+            raise HTTPException(400, str(error)) from error
+
+    @router.get("/arenas/{aid}")
+    async def get_arena_state(aid: str):
+        arena = get_arena(aid)
+        async with arena.lock:
+            return arena.frame()
+
+    @router.post("/arenas/{aid}/commands")
+    async def arena_command(aid: str, body: Command):
+        try:
+            return await get_arena(aid).command(body)
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from error
+
+    @router.get("/arenas/{aid}/diagnostics/{lane_key:path}")
+    async def arena_lane_diagnostics(aid: str, lane_key: str):
+        arena = get_arena(aid)
+        async with arena.lock:
+            try:
+                return arena.lane_diagnostics(lane_key)
+            except ValueError as error:
+                raise HTTPException(404, str(error)) from error
+
+    @router.delete("/arenas/{aid}", status_code=204)
+    async def delete_arena(aid: str):
+        get_arena(aid)
+        await registry.arenas.delete(aid)
+
+    # ------------------------------------------------------------------
+    # Multi-Seed Batch Experiment Center & Reports (Module 8)
+    # ------------------------------------------------------------------
+    @router.post("/batch", status_code=202)
+    async def start_batch(body: BatchExperimentRequest):
+        try:
+            job = registry.batches.start(body)
+            return job.to_dict()
+        except (ValueError, TypeError) as error:
+            raise HTTPException(400, str(error)) from error
+
+    @router.get("/batch")
+    async def list_batches():
+        return {"jobs": registry.batches.list_jobs()}
+
+    @router.get("/batch/{job_id}")
+    async def get_batch(job_id: str):
+        job = registry.batches.get(job_id)
+        if job is None:
+            raise HTTPException(404, "unknown batch job")
+        return job.to_dict()
+
+    @router.get("/batch/{job_id}/report")
+    async def batch_report(job_id: str, format: str = Query(default="json", pattern="^(json|csv|svg|pdf)$")):
+        job = registry.batches.get(job_id)
+        if job is None:
+            raise HTTPException(404, "unknown batch job")
+        return _render_report_response(job.to_dict(), format, f"waretwin-{job_id}")
 
     @router.websocket("/sessions/{sid}/stream")
     async def stream(ws: WebSocket, sid: str):
         if sid not in registry.sessions or not origin_allowed(ws.headers.get("origin")):
-            await ws.close(code=1008); return
+            await ws.close(code=1008)
+            return
         await ws.accept()
         session = get(sid)
         previous = -1
@@ -126,4 +273,3 @@ def create_router(registry: SessionRegistry):
             pass
 
     return router
-

@@ -41,6 +41,30 @@ class CatalogResponse(StrictModel):
     scenarios: list[str]
 
 
+class ScheduledFault(StrictModel):
+    kind: Literal["ROBOT_FAILURE", "BELT_STOP", "PACKING_FAILURE"]
+    target: str | None = Field(default=None, max_length=80)
+    at_s: float = Field(ge=0.0, le=3600.0)
+    duration_s: float = Field(gt=0.0, le=600.0)
+
+
+class StressConfig(StrictModel):
+    """Explicit physical & demand scenario overrides (requires a new session)."""
+    order_count: int | None = Field(default=None, ge=1, le=200)
+    arrival_interval_s: float | None = Field(default=None, ge=0.5, le=120.0)
+    multi_zone_ratio: float | None = Field(default=None, ge=0.0, le=1.0)
+    zone_weights: list[float] | None = Field(default=None, min_length=4, max_length=4)
+    robots_per_zone: int | None = Field(default=None, ge=1, le=6)
+    buffer_slots_per_zone: int | None = Field(default=None, ge=1, le=16)
+    consolidation_slots: int | None = Field(default=None, ge=4, le=48)
+    packing_stations: int | None = Field(default=None, ge=1, le=8)
+    packing_s: float | None = Field(default=None, ge=1.0, le=60.0)
+    belt_speed_mps: float | None = Field(default=None, ge=0.5, le=2.0)
+    safe_gap_m: float | None = Field(default=None, ge=0.2, le=3.0)
+    preparation_cv: float | None = Field(default=None, ge=0.0, le=0.8)
+    scheduled_faults: list[ScheduledFault] | None = Field(default=None, max_length=20)
+
+
 class CreateSession(StrictModel):
     scenario: str = Field(default="balanced", pattern=r"^[a-z_]+$")
     scenario_seed: int = 42
@@ -54,6 +78,44 @@ class CreateSession(StrictModel):
     planning_horizon_s: float | None = Field(default=None, gt=0, le=3600)
     replan_s: float | None = Field(default=None, gt=0, le=600)
     commitment_s: float | None = Field(default=None, ge=0, le=60)
+    stress_config: StressConfig | None = None
+
+
+class CreateArena(StrictModel):
+    scenario: str = Field(default="multi_zone", pattern=r"^[a-z_]+$")
+    scenario_seed: int = 1001
+    algorithm_seed: int = 7
+    interruption_mode: InterruptionMode = "replanning"
+    include_simple_repair: bool = True
+    predictor: PredictorName = "historical"
+    search_budget: int = Field(default=12, ge=1, le=64)
+    population_size: int | None = Field(default=4, ge=3, le=64)
+    time_limit_ms: float | None = Field(default=None, gt=0, le=2000)
+    stress_config: StressConfig | None = None
+
+
+class SaveCaseRequest(StrictModel):
+    name: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9 _-]+$")
+    notes: str = Field(default="", max_length=500)
+
+
+class BatchExperimentRequest(StrictModel):
+    scenario: str = Field(default="multi_zone", pattern=r"^[a-z_]+$")
+    policies: list[Policy] = Field(
+        default_factory=lambda: ["fifo", "order_aware", "gwo_conveyor", "local_search", "gwo_integrated"],
+        min_length=1,
+        max_length=5,
+    )
+    seeds: int = Field(default=5, ge=2, le=30)
+    seed_start: int = Field(default=3001, ge=1, le=100000)
+    algorithm_seed: int = Field(default=7, ge=1, le=100000)
+    search_budget: int = Field(default=12, ge=1, le=64)
+    population_size: int | None = Field(default=4, ge=3, le=64)
+    interruption_mode: InterruptionMode = "replanning"
+    include_simple_repair_h3: bool = False
+    predictor: PredictorName = "historical"
+    stress_config: StressConfig | None = None
+    case_id: str | None = Field(default=None, max_length=100)
 
 
 class CommandBase(StrictModel):

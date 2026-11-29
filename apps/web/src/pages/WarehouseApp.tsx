@@ -27,6 +27,9 @@ export default function WarehouseApp() {
     const source = useStore(s => s.source), selection = useStore(s => s.selection), lift = useStore(s => s.selectedLift), dataError = useWarehouseOperations(s => s.error);
     const [expanded, setExpanded] = useState(false), [sidebar, setSidebar] = useState(() => window.innerWidth > 760);
     return <div className={`warehouse-console warehouse-workbench ${expanded ? 'ww-immersive' : ''}`}><WarehouseToolbar/>
+        {!expanded && <div className="ww-banner" role="note" style={{ background: '#fef3c7', color: '#92400e', borderBottom: '1px solid #f59e0b' }}>
+            <Icon name="alert"/>İzole Uyumluluk Modu — Ticari (#shop/#track/#admin) ve çok katlı navigasyon demosu. Bilimsel deney verilerinden tamamen ayrıdır. <a href="#research" style={{ marginLeft: 8, fontWeight: 700, color: '#0f766e' }}>Birleşik 3D Araştırma Deposuna geç ↗</a>
+        </div>}
         {source !== 'online' && <div className="ww-banner" role="status"><Icon name="alert"/>{source === 'connecting' ? 'Çekirdek bağlantısı kuruluyor…' : 'Bağlantı kesildi. Son doğrulanmış durum gösteriliyor; veriler güncel değil ve komutlar kapalı.'}</div>}
         {dataError && <div className="ww-banner" role="alert"><Icon name="alert"/>Sipariş verisi güncellenemedi. Son alınan kayıtlar gösteriliyor. {dataError}</div>}
         <WarehouseMetrics/>
