@@ -1,21 +1,21 @@
 import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
-import { useResearch } from './state/research';
-import { ResearchScene } from './components/research/ResearchScene';
-import { ResearchToolbar } from './components/research/ResearchToolbar';
-import { OperationsPanel } from './components/research/OperationsPanel';
-import { SelectionInspector } from './components/research/SelectionInspector';
-import { EventDock } from './components/research/EventDock';
-import { useResearchSession } from './components/research/useResearchSession';
-import { fmt } from './components/research/presentation';
-import { Icon } from './components/research/Icon';
-import './research-tokens.css';
-import './research.css';
+import { useResearch } from '../state/research';
+import { ResearchScene } from '../components/research/ResearchScene';
+import { ResearchToolbar } from '../components/research/ResearchToolbar';
+import { OperationsPanel } from '../components/research/OperationsPanel';
+import { SelectionInspector } from '../components/research/SelectionInspector';
+import { EventDock } from '../components/research/EventDock';
+import { useResearchSession } from '../components/research/useResearchSession';
+import { fmt } from '../components/research/presentation';
+import { Icon } from '../components/research/Icon';
+import '../styles/research-tokens.css';
+import '../styles/research.css';
 
 const SessionSetup = lazy(() =>
-    import('./components/research/SessionSetup').then(m => ({ default: m.SessionSetup })),
+    import('../components/research/SessionSetup').then(m => ({ default: m.SessionSetup })),
 );
 const ExperimentComparisonDashboard = lazy(() =>
-    import('./components/research/ExperimentComparisonDashboard').then(m => ({ default: m.ExperimentComparisonDashboard })),
+    import('../components/research/ExperimentComparisonDashboard').then(m => ({ default: m.ExperimentComparisonDashboard })),
 );
 
 export default function ResearchApp() {

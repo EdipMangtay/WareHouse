@@ -3,10 +3,10 @@ import './commerce/commerce.css';
 
 const Storefront = lazy(() => import('./commerce/Storefront'));
 const Tracking = lazy(() => import('./commerce/Tracking'));
-const WarehouseApp = lazy(() => import('./WarehouseApp'));
+const WarehouseApp = lazy(() => import('./pages/WarehouseApp'));
 const Admin = lazy(() => import('./commerce/Admin'));
-const ResearchApp = lazy(() => import('./ResearchApp'));
-const ModelsPage = lazy(() => import('./ModelsPage'));
+const ResearchApp = lazy(() => import('./pages/ResearchApp'));
+const ModelsPage = lazy(() => import('./pages/ModelsPage'));
 
 function getRoute() {
     const raw = window.location.hash.slice(1) || 'shop';

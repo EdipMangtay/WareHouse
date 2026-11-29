@@ -4,11 +4,11 @@ import type {
     InterruptionMode,
     Policy,
     SessionFrame,
-} from '../../../packages/contracts/research';
-import { researchApi } from './services/research';
-import { useResearch } from './state/research';
-import { DecisionInspector } from './components/research/DecisionInspector';
-import type { CampaignAnalysisData } from './components/research/ExperimentComparisonDashboard';
+} from '../../../../packages/contracts/research';
+import { researchApi } from '../services/research';
+import { useResearch } from '../state/research';
+import { DecisionInspector } from '../components/research/DecisionInspector';
+import type { CampaignAnalysisData } from '../components/research/ExperimentComparisonDashboard';
 import {
     fmt,
     interruptionModeLabel,
@@ -16,18 +16,18 @@ import {
     POLICY_SPECS,
     PREDICTOR_NAMES,
     SCENARIO_NAMES,
-} from './components/research/presentation';
+} from '../components/research/presentation';
 import {
     H3_MODE_COMPARISON,
     HARD_INVARIANTS,
     LEVER_LABELS,
     MODEL_PROFILES,
-} from './components/research/modelProfiles';
-import { zoneColor } from './components/research/scene/theme';
-import { Icon } from './components/research/Icon';
-import './research-tokens.css';
-import './research.css';
-import './models.css';
+} from '../components/research/modelProfiles';
+import { zoneColor } from '../components/research/scene/theme';
+import { Icon } from '../components/research/Icon';
+import '../styles/research-tokens.css';
+import '../styles/research.css';
+import '../styles/models.css';
 
 const SANDBOX_SCENARIOS = [
     'multi_zone',
