@@ -183,8 +183,8 @@ class ScheduleBuilder:
     """
 
     @staticmethod
-    def _prep_duration_s(engine, zone_id: str, start_distance_m: float) -> float:
-        return engine.predictor.preparation_seconds(zone_id, start_distance_m, engine.config)
+    def _prep_duration_s(engine, zone_id: str, start_distance_m: float, *, pick_distance_m: float | None = None) -> float:
+        return engine.predictor.preparation_seconds(zone_id, start_distance_m, engine.config, pick_distance_m=pick_distance_m)
 
     @staticmethod
     def _buffer_lead_s(config) -> float:
@@ -562,16 +562,20 @@ class ScheduleBuilder:
         for tid in admitted_queued:
             task = s.tasks[tid]
             zone = engine.zones[task.zone_id]
+            task_dist = task.route_distance_m if task.route_distance_m is not None else zone.pick_distance_m
             zone_rids = zone_rids_map[task.zone_id]
             best_choice: tuple[float, float, int, str, float, float] | None = None
             for rid in zone_rids:
                 rpos = temp_robot_pos[rid]
-                dur_s = prep_dur_zero[task.zone_id] if rpos == 0.0 else cls._prep_duration_s(engine, task.zone_id, rpos)
+                if rpos == 0.0 and task.route_distance_m is None:
+                    dur_s = prep_dur_zero[task.zone_id]
+                else:
+                    dur_s = cls._prep_duration_s(engine, task.zone_id, rpos, pick_distance_m=task_dist)
                 start_s = _earliest_interval_start(temp_robot_busy[rid], now, dur_s, 1, c.tick_s, horizon_end)
                 if start_s is None:
                     continue
                 ready_s = round(start_s + dur_s, 9)
-                rem_dist = max(0.0, zone.pick_distance_m - rpos)
+                rem_dist = max(0.0, task_dist - rpos)
                 key = (ready_s, rem_dist, temp_robot_jobs[rid], rid, start_s, dur_s)
                 if best_choice is None or key[:4] < best_choice[:4]:
                     best_choice = key
@@ -668,18 +672,22 @@ class ScheduleBuilder:
             first_prep_tid = z_tasks[0]
             for pos_idx, tid in enumerate(z_order):
                 task = s.tasks[tid]
+                task_dist = task.route_distance_m if task.route_distance_m is not None else z.pick_distance_m
                 res = queued_res[tid]
                 # Choose best robot on actual zone_active_busy timeline.
                 best_r: tuple[float, float, int, str, float, float] | None = None
                 for rid in z_rids:
                     rpos = zone_active_pos[rid]
-                    dur_s = prep_dur_zero[z.id] if rpos == 0.0 else cls._prep_duration_s(engine, z.id, rpos)
+                    if rpos == 0.0 and task.route_distance_m is None:
+                        dur_s = prep_dur_zero[z.id]
+                    else:
+                        dur_s = cls._prep_duration_s(engine, z.id, rpos, pick_distance_m=task_dist)
                     est_start = _earliest_interval_start(zone_active_busy[rid], now, dur_s, 1, c.tick_s, horizon_end)
                     if est_start is None:
                         continue
                     # Ensure local buffer can host [est_start, entry_s) or later.
                     est_ready = round(est_start + dur_s, 9)
-                    rem_dist = max(0.0, z.pick_distance_m - rpos)
+                    rem_dist = max(0.0, task_dist - rpos)
                     key = (est_ready, rem_dist, zone_active_jobs[rid], rid, est_start, dur_s)
                     if best_r is None or key[:4] < best_r[:4]:
                         best_r = key
@@ -831,9 +839,13 @@ class ScheduleBuilder:
             for tid in later_candidates:
                 item = planned_queued[tid]
                 task = s.tasks[tid]
+                task_dist = task.route_distance_m if task.route_distance_m is not None else z.pick_distance_m
                 for rid in z_rids:
                     rpos = robot_pos[rid]
-                    dur_s = prep_dur_zero[z.id] if rpos == 0.0 else cls._prep_duration_s(engine, z.id, rpos)
+                    if rpos == 0.0 and task.route_distance_m is None:
+                        dur_s = prep_dur_zero[z.id]
+                    else:
+                        dur_s = cls._prep_duration_s(engine, z.id, rpos, pick_distance_m=task_dist)
                     cand_ready = round(now + dur_s, 9)
                     # Check robot `rid` is free during [now, cand_ready) when excluding `tid`'s own later slot.
                     other_robot_busy = [
@@ -989,11 +1001,15 @@ class ScheduleBuilder:
                     tid = f"T:{iid}"
                     task = s.tasks[tid]
                     z = engine.zones[task.zone_id]
+                    task_dist = task.route_distance_m if task.route_distance_m is not None else z.pick_distance_m
                     z_rids = zone_rids_map[z.id]
                     best_r: tuple[float, str, float, float] | None = None
                     for rid in z_rids:
                         rpos = zone_active_pos[rid]
-                        dur_s = prep_dur_zero[z.id] if rpos == 0.0 else cls._prep_duration_s(engine, z.id, rpos)
+                        if rpos == 0.0 and task.route_distance_m is None:
+                            dur_s = prep_dur_zero[z.id]
+                        else:
+                            dur_s = cls._prep_duration_s(engine, z.id, rpos, pick_distance_m=task_dist)
                         st = _earliest_interval_start(zone_active_busy[rid], t_adm, dur_s, 1, c.tick_s, horizon_end)
                         if st is None:
                             continue

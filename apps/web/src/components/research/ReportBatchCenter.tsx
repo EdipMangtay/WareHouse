@@ -40,6 +40,11 @@ export const ReportBatchCenter = memo(function ReportBatchCenter({
     const [batchError, setBatchError] = useState('');
 
     useEffect(() => {
+        setBatchScenario(scenario);
+        setCaseName(`Vaka_${scenario}`);
+    }, [scenario]);
+
+    useEffect(() => {
         researchApi.cases().then(r => setSavedCases(r.cases)).catch(() => {});
     }, []);
 
@@ -84,6 +89,7 @@ export const ReportBatchCenter = memo(function ReportBatchCenter({
         try {
             const job = await researchApi.startBatch({
                 scenario: batchScenario,
+                warehouse_profile: batchScenario.startsWith('large_') ? 'large_warehouse_v1' : 'benchmark_4zone',
                 policies: batchPolicies,
                 seeds: batchSeeds,
                 seed_start: 3001,

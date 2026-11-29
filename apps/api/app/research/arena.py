@@ -25,6 +25,7 @@ from .diagnostics import (
     compute_agent_orchestration_payload,
     compute_workload_telemetry,
     enrich_diagnostics_with_realized,
+    resolve_scenario_path,
     step_engine_with_diagnostics,
 )
 
@@ -122,14 +123,19 @@ class ComparisonArena:
     """Manages 5–6 lockstep simulations on the exact same external Scenario realization."""
 
     def __init__(self, request: CreateArena, version: dict):
-        path = ROOT / "experiments/scenarios" / f"{request.scenario}.json"
-        if not path.is_file():
+        path = resolve_scenario_path(ROOT, request.scenario)
+        if path is None:
             raise ValueError("unknown scenario")
         self.id = uuid.uuid4().hex
         self.request = request
         self.version = version
         stress = request.stress_config.model_dump(exclude_none=True) if request.stress_config else None
-        self.scenario = build_scenario_with_stress(path, request.scenario_seed, stress_config=stress)
+        self.scenario = build_scenario_with_stress(
+            path,
+            request.scenario_seed,
+            warehouse_profile=request.warehouse_profile,
+            stress_config=stress,
+        )
         self.lanes: list[ArenaLane] = self._build_lanes()
         self.paused = True
         self.speed = 1.0

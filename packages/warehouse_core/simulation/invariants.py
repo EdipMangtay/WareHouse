@@ -100,6 +100,8 @@ def assert_invariants(engine):
 
     # 3. Exclusive robot ownership, valid state transitions & physical position bounds
     seen_robot_tasks: set[str] = set()
+    topo = getattr(engine, "topology", None)
+    active_chargers: dict[str, str] = {}
     for r in robots.values():
         r_tid = r.task_id
         if r_tid:
@@ -108,7 +110,12 @@ def assert_invariants(engine):
         r_state = r.state
         assert r_state in VALID_ROBOT_STATES, f"invalid robot state {r_state}"
         zone = zones[r.zone_id]
-        assert -1e-8 <= r.distance_m <= zone.pick_distance_m + 1e-8, f"robot {r.id} out of lane bounds"
+        max_dist = (
+            tasks[r_tid].route_distance_m
+            if (r_tid and r_tid in tasks and tasks[r_tid].route_distance_m is not None)
+            else zone.pick_distance_m
+        )
+        assert -1e-8 <= r.distance_m <= max_dist + 1e-8, f"robot {r.id} out of route bounds ({r.distance_m} > {max_dist})"
         assert r.remaining_s >= -1e-8, f"negative robot remaining_s on {r.id}"
         assert r.jobs_since_charge >= 0, f"negative jobs_since_charge on {r.id}"
         if r_state == "FAILED":
@@ -118,6 +125,25 @@ def assert_invariants(engine):
         else:
             assert r.failed_until_s is None and r.interrupted_state is None, f"stale failure metadata on {r.id}"
             effective_state = r_state
+        if topo is not None:
+            if effective_state == "CHARGING":
+                assert r.charger_id is not None and r.charger_id in topo.charging_stations, f"charging robot {r.id} missing valid physical charger_id"
+                assert r.charger_id not in active_chargers, f"charger bay {r.charger_id} double-assigned"
+                active_chargers[r.charger_id] = r.id
+            else:
+                assert r.charger_id is None, f"non-charging robot {r.id} still holds charger {r.charger_id}"
+            if not engine.evaluation_mode:
+                active_shelf_id = tasks[r_tid].shelf_id if (r_tid and r_tid in tasks) else None
+                (wx, _, wz), _ = topo.sample_robot_world(
+                    r.zone_id,
+                    r.lane,
+                    effective_state,
+                    r.distance_m,
+                    shelf_id=active_shelf_id,
+                    charger_id=r.charger_id,
+                )
+                assert 0.0 <= wx <= topo.dimensions_m[0] and 0.0 <= wz <= topo.dimensions_m[1], f"robot {r.id} outside warehouse hall"
+                assert not topo.point_intersects_rack(wx, wz), f"robot {r.id} collided with rack at ({wx}, {wz})"
         carried_items = carried_by_robot.get(r.id)
         if effective_state in ACTIVE_ROBOT_TASK_STATES:
             assert r_tid is not None, f"active robot {r.id} missing task_id"
@@ -131,6 +157,21 @@ def assert_invariants(engine):
         else:
             assert r_tid is None, f"non-working robot {r.id} still owns task {r_tid}"
             assert not carried_items, f"non-working robot {r.id} still holds item {carried_items}"
+
+    if topo is not None:
+        cap = getattr(engine, "effective_charging_capacity", len(topo.charger_order))
+        assert s.charging_bays == active_chargers, "charging_bays ownership map drift"
+        assert len(s.charging_bays) <= cap, "charging capacity overflow"
+        # Exclusive physical consolidation slot ownership (no two arrived items share SORT-01..05 slot)
+        cons_items = {iid for iid, it in items.items() if it.location == "CONSOLIDATION"}
+        assert set(s.consolidation_slot_map.keys()) == cons_items, "consolidation_slot_map drift"
+        assert len(set(s.consolidation_slot_map.values())) == len(s.consolidation_slot_map), "duplicate consolidation physical slot"
+        # Exclusive local buffer slot indices per zone
+        seen_buf_slots: dict[str, set[int]] = {z.id: set() for z in c.zones}
+        for car in carriers.values():
+            if car.state == "LOCAL_BUFFER" and car.buffer_slot_idx is not None:
+                assert car.buffer_slot_idx not in seen_buf_slots[car.zone_id], f"duplicate local buffer slot in {car.zone_id}"
+                seen_buf_slots[car.zone_id].add(car.buffer_slot_idx)
 
     # 4. Carrier uniqueness, belt separation & exit clearance
     seen_carrier_items: set[str] = set()

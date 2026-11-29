@@ -186,6 +186,8 @@ export const AdvancedResearchScene = memo(function AdvancedResearchScene({
             aria-label="Birleşik büyük 3D araştırma deposu"
             data-testid="advanced-research-scene"
             data-scene-kind={parity.scene_kind}
+            data-warehouse-profile={parity.warehouse_profile}
+            data-coordinate-source={parity.coordinate_source}
             data-rack-count={parity.rack_count}
             data-parity-time={parity.time_s}
             data-parity-tick={parity.tick}
@@ -460,7 +462,10 @@ export const AdvancedResearchScene = memo(function AdvancedResearchScene({
                     </span>
                     <span className="wt-hud-sep">·</span>
                     <span className="wt-mono">
-                        180×120 m · {parity.rack_count} raf · {state.policy_code} · Plan v{parity.plan_version ?? 0} · t={fmt(state.time_s)}s
+                        {parity.warehouse_profile === 'large_warehouse_v1'
+                            ? `large_warehouse_v1 (Gerçek Fizik) · 180×120 m · ${parity.rack_count} raf · ${parity.belt_length_m} m bant`
+                            : `benchmark_4zone (v1.0.0) · ${parity.belt_length_m} m bant`}{' '}
+                        · {state.policy_code} · Plan v{parity.plan_version ?? 0} · t={fmt(state.time_s)}s
                     </span>
                 </div>
 

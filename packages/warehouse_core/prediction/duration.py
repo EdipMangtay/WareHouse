@@ -23,11 +23,11 @@ class DurationPredictor(Protocol):
     name: str
     errors: PredictionErrorTracker
 
-    def travel_to_pick_seconds(self, zone_id: str, start_distance_m: float, config: Config) -> float: ...
+    def travel_to_pick_seconds(self, zone_id: str, start_distance_m: float, config: Config, *, pick_distance_m: float | None = None) -> float: ...
     def pick_seconds(self, zone_id: str, config: Config) -> float: ...
-    def carry_seconds(self, zone_id: str, config: Config) -> float: ...
+    def carry_seconds(self, zone_id: str, config: Config, *, pick_distance_m: float | None = None) -> float: ...
     def drop_seconds(self, zone_id: str, config: Config) -> float: ...
-    def preparation_seconds(self, zone_id: str, start_distance_m: float, config: Config) -> float: ...
+    def preparation_seconds(self, zone_id: str, start_distance_m: float, config: Config, *, pick_distance_m: float | None = None) -> float: ...
     def conveyor_seconds(self, zone_id: str, config: Config) -> float: ...
     def packing_seconds(self, item_count: int, config: Config) -> float: ...
 
@@ -85,28 +85,50 @@ class PhysicalPredictor:
     name: str = "physical"
     errors: PredictionErrorTracker = field(default_factory=PredictionErrorTracker)
 
-    def travel_to_pick_seconds(self, zone_id: str, start_distance_m: float, config: Config) -> float:
+    def travel_to_pick_seconds(
+        self,
+        zone_id: str,
+        start_distance_m: float,
+        config: Config,
+        *,
+        pick_distance_m: float | None = None,
+    ) -> float:
         zone = _zone_cfg(zone_id, config)
-        return max(0.0, zone.pick_distance_m - start_distance_m) / config.robot_speed_mps
+        dist = zone.pick_distance_m if pick_distance_m is None else pick_distance_m
+        return max(0.0, dist - start_distance_m) / config.robot_speed_mps
 
     def pick_seconds(self, zone_id: str, config: Config) -> float:
         _zone_cfg(zone_id, config)
         return config.pick_s
 
-    def carry_seconds(self, zone_id: str, config: Config) -> float:
+    def carry_seconds(
+        self,
+        zone_id: str,
+        config: Config,
+        *,
+        pick_distance_m: float | None = None,
+    ) -> float:
         zone = _zone_cfg(zone_id, config)
-        return zone.pick_distance_m / config.robot_speed_mps
+        dist = zone.pick_distance_m if pick_distance_m is None else pick_distance_m
+        return dist / config.robot_speed_mps
 
     def drop_seconds(self, zone_id: str, config: Config) -> float:
         _zone_cfg(zone_id, config)
         return config.drop_s
 
-    def preparation_seconds(self, zone_id: str, start_distance_m: float, config: Config) -> float:
+    def preparation_seconds(
+        self,
+        zone_id: str,
+        start_distance_m: float,
+        config: Config,
+        *,
+        pick_distance_m: float | None = None,
+    ) -> float:
         return round(
             quantize(config.tick_s, config)
-            + quantize(self.travel_to_pick_seconds(zone_id, start_distance_m, config), config)
+            + quantize(self.travel_to_pick_seconds(zone_id, start_distance_m, config, pick_distance_m=pick_distance_m), config)
             + quantize(self.pick_seconds(zone_id, config), config)
-            + quantize(self.carry_seconds(zone_id, config), config)
+            + quantize(self.carry_seconds(zone_id, config, pick_distance_m=pick_distance_m), config)
             + quantize(self.drop_seconds(zone_id, config), config),
             9,
         )

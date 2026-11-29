@@ -89,6 +89,11 @@ Every file classification below was verified against static imports, dynamic imp
 | `apps/web/src/components/research/{ObjectiveInspector,GwoVisualizer,ExplainableDecisionPanel,ReplanningViewer,StressControlPanel,ReportBatchCenter,GuidedResearchWorkflow,diagnosticsTypes}.ts(x)` | Modular live research laboratory panels. |
 | `apps/web/src/pages/ArenaPage.tsx`, `apps/web/src/styles/arena.css` | Synchronized 5-model (+H3) Comparison Arena page and styles. |
 | `tests/test_hierarchical_orchestration.py`, `tests/test_research_laboratory_extensions.py`, `apps/web/tests/e2e_research_lab.mjs` | Multi-agent architecture, hand-calculated Eq. 1, API/Arena/Batch/Report, and 20-step real Playwright Chromium E2E + 3D parity verification suites. |
+| `packages/warehouse_core/domain/topology.py` | Pure-Python physical geometry & topology loader importing `shared/layouts/large.json` (`180 × 120 × 14 m`, `247` racks, `247` shelf locations, `24` conveyor segments / `523.7 m` CCW perimeter loop, `5` SORT benches = `20` unique consolidation slots, `5` PACK stations, `16` exclusive charging stations, `2` outbound docks, `O(1)` 1 m rack collision index, verified 0-collision aisle routes). |
+| `experiments/scenarios/large_warehouse_v1/*.json` | 5 separately versioned `large_warehouse_v1` scenarios (`large_balanced`, `large_multi_zone`, `large_hot_zone`, `large_near_capacity`, `large_disruptions`), strictly separate from frozen `experiments/scenarios/*.json`. |
+| `experiments/run_large_warehouse_campaign.py` | Controlled CRN-paired multi-seed campaign runner & paired statistical analyzer for `large_warehouse_v1` (`docs/results/large_warehouse_v1_analysis.json`). |
+| `tests/test_large_warehouse_physical.py` | Dedicated physical validation, zero rack-collision, finite charging contention, CRN shelf determinism, and API integration test suite for `large_warehouse_v1`. |
+| `docs/LARGE_WAREHOUSE_V1_VALIDATION.md` | Physical model specification, invariant verification, independent 130-run controlled campaign results, performance profile, and explicit separation from `benchmark_4zone`. |
 | `docs/ARCHITECTURE_AND_CLEANUP_MANIFEST.md`, `docs/BENCHMARK_REPRODUCIBILITY.md`, `docs/PROPOSAL_TRACEABILITY.md` | Up-to-date architectural, reproducibility, and proposal traceability documentation. |
 
 ### REFACTORED (Preserved Capabilities, Corrected Responsibilities)

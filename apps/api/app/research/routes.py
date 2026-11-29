@@ -30,6 +30,7 @@ from .reporting import (
     list_saved_cases,
     save_live_case,
 )
+from .diagnostics import list_available_scenarios, list_warehouse_profiles
 from .sessions import SessionRegistry, ROOT
 
 _SAFE_SVG_NAME = re.compile(r"^[A-Za-z0-9_-]+\.svg$")
@@ -85,8 +86,23 @@ def create_router(registry: SessionRegistry):
             interruption_modes=list(INTERRUPTION_MODES),
             interruption_mode_details=[spec.to_dict() for spec in INTERRUPTION_MODE_SPECS],
             predictors=list(PREDICTORS),
-            scenarios=[p.stem for p in sorted((ROOT / "experiments/scenarios").glob("*.json"))],
+            scenarios=list_available_scenarios(ROOT),
+            warehouse_profiles=list_warehouse_profiles(),
         )
+
+    @router.get("/results/large_warehouse_v1")
+    async def large_warehouse_results():
+        analysis_path = ROOT / "docs/results/large_warehouse_v1_analysis.json"
+        if not analysis_path.is_file():
+            return {
+                "available": False,
+                "detail": "Large warehouse v1 experimental campaign artifact (docs/results/large_warehouse_v1_analysis.json) is not present yet.",
+            }
+        return {
+            "available": True,
+            "profile": "large_warehouse_v1",
+            "analysis": json.loads(analysis_path.read_text(encoding="utf-8")),
+        }
 
     @router.get("/results")
     async def verified_results():

@@ -357,6 +357,55 @@ async function run() {
         log('18. Synchronized 6-lane Arena verified: P1 vs B1..B4 + H3, lockstep BELT_STOP & lane Agent Inspector');
 
         // ------------------------------------------------------------------
+        // Large Warehouse v1 Physical Alignment Verification (True 180x120m Authoritative Physics)
+        // ------------------------------------------------------------------
+        await page.goto(`${BASE_URL}/#research`, { waitUntil: 'networkidle' });
+        await page.locator('button[aria-label="Deneyi yapılandır"], button:has-text("Yapılandır")').first().click();
+        await page.locator('.wt-modal').waitFor({ state: 'visible', timeout: 10000 });
+        await page.getByTestId('setup-warehouse-profile').selectOption('large_warehouse_v1');
+        await page.locator('.wt-modal select').nth(1).selectOption('large_multi_zone');
+        await page.locator('.wt-modal select').nth(2).selectOption('gwo_integrated');
+        await page.locator('.wt-modal input[type="number"]').nth(2).fill('4');
+        await page.locator('.wt-modal form button.wt-primary').click();
+        await page.waitForFunction(
+            () => window.__WARETWIN_RESEARCH_SCENE__?.warehouse_profile === 'large_warehouse_v1',
+            { timeout: 15000 },
+        );
+        const largeSid = await page.evaluate(() => sessionStorage.getItem('waretwin-research-session'));
+        await page.locator('.wt-skip').click();
+        await page.waitForFunction(
+            () => (window.__WARETWIN_RESEARCH_SCENE__?.tick ?? 0) >= 10,
+            { timeout: 25000 },
+        );
+        const largeParity = await page.evaluate(() => window.__WARETWIN_RESEARCH_SCENE__);
+        assert.equal(largeParity.warehouse_profile, 'large_warehouse_v1', 'Must run true large_warehouse_v1 profile');
+        assert.equal(largeParity.coordinate_source, 'authoritative_python_physical', 'Coordinates must come directly from Python (zero remapping)');
+        assert.equal(largeParity.rack_count, 247, 'Must expose all 247 real racks');
+        assert.ok(Math.abs(largeParity.belt_length_m - 523.7) < 0.1, 'Must run real 523.7m directed perimeter belt');
+        assert.equal(largeParity.overlapping_physical_resources, 0, 'Zero overlapping physical resources (no modulo aliasing)');
+        for (const rid of largeParity.robot_ids) {
+            assert.deepEqual(
+                largeParity.robot_world_positions[rid],
+                largeParity.robot_positions[rid],
+                `Robot ${rid} rendered world pose must equal Python authoritative position verbatim (zero remapping)`,
+            );
+        }
+        await page.waitForTimeout(1000);
+        await maybeShot(page, '05_true_large_v1_3d.png');
+
+        // Select an active robot to inspect real rack_id, shelf_id, route_distance_m & 2D plan
+        const firstActiveRobot = largeParity.robot_ids.find(r => largeParity.robot_states[r] !== 'IDLE') ?? largeParity.robot_ids[0];
+        await page.getByTestId('robot-follow-select').selectOption(firstActiveRobot);
+        await page.getByTestId('view-tab-MAP').click();
+        await page.getByTestId('research-map-view').waitFor({ state: 'visible' });
+        await page.waitForTimeout(450);
+        await maybeShot(page, '06_true_large_v1_2d_and_inspector.png');
+        if (largeSid) {
+            try { await fetch(`${API_URL}/api/research/sessions/${largeSid}`, { method: 'DELETE' }); } catch {}
+        }
+        log(`LargeV1. True large_warehouse_v1 verified in browser (523.7m belt, 247 racks, ${largeParity.robot_ids.length} robots, zero remapping, zero overlap)`);
+
+        // ------------------------------------------------------------------
         // Preserved Isolated Routes Check (#models, #shop, #track, #admin, #legacy-warehouse)
         // ------------------------------------------------------------------
         for (const [hash, selector] of [

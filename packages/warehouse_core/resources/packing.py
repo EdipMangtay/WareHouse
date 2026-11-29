@@ -34,7 +34,10 @@ def start_packing(engine):
             engine._predicted_packing_s[order.id] = station.remaining_s
         for item_id in order.item_ids:
             s.items[item_id].location = f"PACKING:{station.id}"
-            s.carriers[f"C:{item_id}"].state = "PACKING"
+            s.consolidation_slot_map.pop(item_id, None)
+            car = s.carriers[f"C:{item_id}"]
+            car.state = "PACKING"
+            car.consolidation_slot_id = None
         order.status = "PACKING"
         order.packing_started_s = engine.now
         order.packing_station_id = station.id
@@ -74,7 +77,12 @@ def advance_packing(engine):
                 order_id=order.id,
             )
         pid = f"PKG:{order.id}"
-        s.packages[pid] = CustomerPackage(pid, order.id, list(order.item_ids), engine.now)
+        topo = getattr(engine, "topology", None)
+        dock_id: str | None = None
+        world_pos: tuple[float, float, float] | None = None
+        if topo is not None:
+            dock_id, world_pos = topo.outbound_slot_for_package(len(s.packages))
+        s.packages[pid] = CustomerPackage(pid, order.id, list(order.item_ids), engine.now, dock_id=dock_id, world_position=world_pos)
         for item_id in order.item_ids:
             s.items[item_id].location = "PACKAGE"
             s.carriers[f"C:{item_id}"].state = "CONSUMED"

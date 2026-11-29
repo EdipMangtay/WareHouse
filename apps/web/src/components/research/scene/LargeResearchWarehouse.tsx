@@ -429,13 +429,26 @@ export const LargeResearchWarehouse = memo(function LargeResearchWarehouse({
     }, [lite]);
 
     const zoneObsById = useMemo(() => new Map(state.zones.map(z => [z.id, z])), [state.zones]);
-    const chargingIndices = useMemo(() => {
-        const occupied = new Set<number>();
-        state.robots.forEach((r, idx) => {
-            if (r.state === 'CHARGING') occupied.add(idx % Math.max(1, layout.charging_stations.length));
-        });
+    const occupiedChargerIds = useMemo(() => {
+        if (state.topology?.charging_bays) {
+            return new Set(Object.keys(state.topology.charging_bays));
+        }
+        // Fallback for benchmark_4zone projection mode (unique bay per charging robot, no modulo wrap)
+        const occupied = new Set<string>();
+        let nextBay = 0;
+        for (const r of state.robots) {
+            if (r.state === 'CHARGING' && nextBay < layout.charging_stations.length) {
+                occupied.add(layout.charging_stations[nextBay].id);
+                nextBay += 1;
+            }
+        }
         return occupied;
-    }, [state.robots]);
+    }, [state.topology, state.robots]);
+
+    const occupiedConsSlotIds = useMemo(
+        () => new Set(Object.values(state.consolidation.slot_map ?? {})),
+        [state.consolidation.slot_map],
+    );
 
     const futureReservations = useMemo(() => {
         const currentTime = state.time_s;
@@ -505,19 +518,34 @@ export const LargeResearchWarehouse = memo(function LargeResearchWarehouse({
                         depthWrite={false}
                     />
                 </mesh>
-                {Array.from({ length: state.consolidation.capacity_slots }, (_, i) => {
-                    const pos = largeConsolidationSlot(i);
-                    const reserved = i < state.consolidation.reserved_slots;
-                    return (
-                        <Block
-                            key={i}
-                            at={[pos[0], 1.12, pos[2]]}
-                            size={[1.0, 0.14, 0.9]}
-                            color={reserved ? '#14b8a6' : '#334c5a'}
-                            shadow={false}
-                        />
-                    );
-                })}
+                {state.topology?.consolidation_slots_coords
+                    ? Object.entries(state.topology.consolidation_slots_coords)
+                          .slice(0, state.consolidation.capacity_slots)
+                          .map(([slotId, pos]) => {
+                              const occupied = occupiedConsSlotIds.has(slotId);
+                              return (
+                                  <Block
+                                      key={slotId}
+                                      at={[pos[0], pos[1], pos[2]]}
+                                      size={[1.0, 0.14, 0.9]}
+                                      color={occupied ? '#14b8a6' : '#334c5a'}
+                                      shadow={false}
+                                  />
+                              );
+                          })
+                    : Array.from({ length: state.consolidation.capacity_slots }, (_, i) => {
+                          const pos = largeConsolidationSlot(i, state);
+                          const reserved = i < state.consolidation.reserved_slots;
+                          return (
+                              <Block
+                                  key={i}
+                                  at={[pos[0], 1.12, pos[2]]}
+                                  size={[1.0, 0.14, 0.9]}
+                                  color={reserved ? '#14b8a6' : '#334c5a'}
+                                  shadow={false}
+                              />
+                          );
+                      })}
                 {layers.labels && (
                     <SceneLabel
                         at={[44, 5.8, 104]}
@@ -530,9 +558,9 @@ export const LargeResearchWarehouse = memo(function LargeResearchWarehouse({
                 )}
             </Selectable>
 
-            {/* 7. Authoritative Packing Stations (P1..Pk mapped onto real PACK-01..05 benches) */}
+            {/* 7. Authoritative Packing Stations (P1..P5 mapped 1-to-1 onto real PACK-01..05 benches) */}
             {state.packing.map((st, idx) => {
-                const pos = largePackingPosition(idx);
+                const pos = largePackingPosition(idx, state);
                 const failed = st.failed_until_s != null;
                 const busy = st.order_id != null;
                 const sel = (selection?.kind === 'packing' && selection.id === st.id) || (!!orderId && st.order_id === orderId);
@@ -580,7 +608,8 @@ export const LargeResearchWarehouse = memo(function LargeResearchWarehouse({
 
             {/* 8. Completed Packages Stacked at Real Outbound Docks (OUTBOUND-1 / OUTBOUND-2) */}
             {state.packages.slice(-24).map((pkg, idx) => {
-                const pos = largeDispatchSlot(idx);
+                const absIdx = Math.max(0, state.packages.length - 24) + idx;
+                const pos = largeDispatchSlot(absIdx, state);
                 const sel = orderId === pkg.order_id;
                 return (
                     <Selectable key={pkg.id} target={{ kind: 'order', id: pkg.order_id }}>
@@ -604,10 +633,10 @@ export const LargeResearchWarehouse = memo(function LargeResearchWarehouse({
                 </SceneLabel>
             )}
 
-            {/* 9. ALL 16 Real Charging Stations (CHG-01..16) reflecting authoritative robot CHARGING state */}
-            {layout.charging_stations.map((charger, idx) => {
+            {/* 9. ALL 16 Real Charging Stations (CHG-01..12, CHG-ZA..ZD) with exclusive bay ownership */}
+            {layout.charging_stations.map(charger => {
                 const [x, , z] = charger.position;
-                const occupied = chargingIndices.has(idx);
+                const occupied = occupiedChargerIds.has(charger.id);
                 return (
                     <group key={charger.id} position={[x, 0, z]} rotation-y={charger.heading}>
                         <mesh position={[0, 0.59, 0]} castShadow={!lite}>
@@ -698,20 +727,27 @@ export const LargeResearchWarehouse = memo(function LargeResearchWarehouse({
             })}
 
             {/* 12. Timed Future Belt Merge Reservations projected onto real IND-A..D perimeter portals */}
-            {layers.reservations &&
-                futureReservations.map((res, idx) => {
+            {layers.reservations && (() => {
+                const perZoneCount: Record<string, number> = {};
+                return futureReservations.map(res => {
                     const binding = LARGE_ZONE_BINDINGS.find(b => b.researchZoneId === res.zone_id) ?? LARGE_ZONE_BINDINGS[0];
                     const [mx, my, mz] = binding.mergeWorldPoint;
-                    const offsetY = my + 1.1 + (idx % 3) * 0.65;
+                    const zIdx = perZoneCount[res.zone_id] ?? 0;
+                    perZoneCount[res.zone_id] = zIdx + 1;
+                    const col = zIdx % 3;
+                    const tier = Math.floor(zIdx / 3);
+                    const offsetY = my + 1.1 + col * 0.65;
+                    const offsetZ = mz + (tier === 0 ? 0 : (tier % 2 === 1 ? 1 : -1) * Math.ceil(tier / 2) * 1.35);
                     return (
-                        <group key={`${res.task_id}-${res.entry_s}`} position={[mx, offsetY, mz]}>
+                        <group key={`${res.task_id}-${res.entry_s}`} position={[mx, offsetY, offsetZ]}>
                             <mesh>
                                 <boxGeometry args={[1.15, 0.42, 1.15]} />
                                 <meshBasicMaterial color={binding.color} wireframe />
                             </mesh>
                         </group>
                     );
-                })}
+                });
+            })()}
 
             {/* 13. Optional 3D Authoritative Utilization Heatmap Layer over the Full 180x120m Hall */}
             {showHeatmap &&

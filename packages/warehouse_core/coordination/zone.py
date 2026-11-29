@@ -85,8 +85,8 @@ class ZoneAgent:
                     active_interruptions.append(robot.id)
             elif robot.state == "IDLE":
                 if not is_battery_suitable(robot, c):
-                    start_charging(engine, robot)
-                    if record_fb:
+                    started = start_charging(engine, robot)
+                    if started and record_fb:
                         charging_started.append(robot.id)
                 elif robot.task_id is None and robot.failed_until_s is None:
                     has_eligible_robot = True
@@ -246,20 +246,37 @@ class ZoneAgent:
 
         robot_obs: list[RobotObservation] = []
         eligible_count = 0
+        waiting_for_charger_count = 0
         failed_resources: list[str] = []
+        topo = getattr(engine, "topology", None)
         for r in zone_robots:
             eligible = is_robot_eligible(engine, r, self.zone_id)
             if eligible:
                 eligible_count += 1
             if r.state == "FAILED":
                 failed_resources.append(r.id)
+            if r.state == "IDLE" and not is_battery_suitable(r, c):
+                waiting_for_charger_count += 1
+            if topo is not None:
+                eff_state = r.interrupted_state if r.state == "FAILED" else r.state
+                shelf_id = s.tasks[r.task_id].shelf_id if (r.task_id and r.task_id in s.tasks) else None
+                pos, _ = topo.sample_robot_world(
+                    r.zone_id,
+                    r.lane,
+                    eff_state or r.state,
+                    r.distance_m,
+                    shelf_id=shelf_id,
+                    charger_id=r.charger_id,
+                )
+            else:
+                pos = (round(zone.entry_m + r.lane * 1.5, 4), 0.0, round(-3.0 - r.distance_m, 4))
             robot_obs.append(
                 RobotObservation(
                     robot_id=r.id,
                     zone_id=r.zone_id,
                     lane=r.lane,
                     distance_m=round(r.distance_m, 4),
-                    position=(round(zone.entry_m + r.lane * 1.5, 4), 0.0, round(-3.0 - r.distance_m, 4)),
+                    position=pos,
                     state=r.state,
                     eligible=eligible,
                     battery_suitable=is_battery_suitable(r, c),
@@ -312,8 +329,22 @@ class ZoneAgent:
             all_robots_busy_or_unavailable=eligible_count == 0,
             has_failed_robot=bool(failed_resources),
             has_charging_robot=any(r.state == "CHARGING" for r in zone_robots),
+            waiting_for_charger=waiting_for_charger_count,
             belt_stopped=s.belt_stopped_until_s is not None,
         )
+        if topo is not None:
+            tz = topo.zones[self.zone_id]
+            cap = getattr(engine, "effective_charging_capacity", len(topo.charger_order))
+            local_constraints.update(
+                layout_zone_id=tz.layout_zone_id,
+                display_name=tz.display_name,
+                bounds=list(tz.bounds),
+                rack_count=tz.rack_count,
+                induction_id=tz.induction_id,
+                available_charging_bays=max(0, cap - len(s.charging_bays)),
+                total_charging_bays=cap,
+                preferred_charger_free=tz.preferred_charger_id not in s.charging_bays,
+            )
 
         return ZoneObservation(
             zone_id=self.zone_id,

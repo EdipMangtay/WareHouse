@@ -16,6 +16,12 @@ import random
 from typing import Any
 
 from warehouse_core.domain.models import ACTIVE_ROBOT_TASK_STATES
+from warehouse_core.domain.topology import (
+    BENCHMARK_4ZONE_PROFILE,
+    LARGE_WAREHOUSE_PROFILE,
+    large_warehouse_default_config_dict,
+    load_large_warehouse_topology,
+)
 from warehouse_core.optimization.evaluation import CandidateEvaluator
 from warehouse_core.optimization.gwo import (
     Wolf,
@@ -33,27 +39,118 @@ from warehouse_core.resources.packing import start_packing
 from warehouse_core.simulation.scenario import Scenario, load_scenario, stream_seed
 
 
+def resolve_scenario_path(root: Path, scenario_name: str) -> Path | None:
+    """Resolve scenario JSON from frozen benchmark_4zone or versioned large_warehouse_v1 directory."""
+    primary = root / "experiments/scenarios" / f"{scenario_name}.json"
+    if primary.is_file():
+        return primary
+    large = root / "experiments/scenarios/large_warehouse_v1" / f"{scenario_name}.json"
+    if large.is_file():
+        return large
+    return None
+
+
+def list_available_scenarios(root: Path) -> list[str]:
+    base = [p.stem for p in sorted((root / "experiments/scenarios").glob("*.json"))]
+    large_dir = root / "experiments/scenarios/large_warehouse_v1"
+    large = [p.stem for p in sorted(large_dir.glob("*.json"))] if large_dir.is_dir() else []
+    return base + large
+
+
+def list_warehouse_profiles() -> list[dict[str, Any]]:
+    topo = load_large_warehouse_topology()
+    return [
+        dict(
+            id=LARGE_WAREHOUSE_PROFILE,
+            name="Large Warehouse Physical Model (v1 · 180×120 m · 247 racks)",
+            description=(
+                "Separately versioned full-scale physical model imported from shared/layouts/large.json: "
+                "247 operational racks & shelves, collision-free 2D aisle routes (6–111 m), 523.7 m directed "
+                "perimeter conveyor loop (IND-D → IND-B → IND-A → IND-C → EXIT-PACK-01), up to 64 active robots (16/zone), "
+                "120 2-tier physical SORT-01..05 consolidation slots, 5 PACK-01..05 packing stations, and 16 exclusive charging bays."
+            ),
+            dimensions_m=list(topo.dimensions_m),
+            rack_count=topo.rack_count,
+            belt_length_m=topo.belt_length_m,
+            packing_stations_max=len(topo.packing_stations),
+            consolidation_slots_max=len(topo.consolidation_slot_ids),
+            charging_stations_total=len(topo.charger_order),
+            layout_id=topo.layout_id,
+            layout_sha256=topo.layout_sha256,
+            scientific_scope="Independent large-scale physical validation & campaign (distinct from frozen 2,700-run benchmark_4zone).",
+        ),
+        dict(
+            id=BENCHMARK_4ZONE_PROFILE,
+            name="Frozen 4-Zone Scientific Benchmark (v1.0.0 · 2,700-run baseline)",
+            description=(
+                "Exact bit-reproducible abstract 4-zone configuration used in the frozen 2,700-run "
+                "hypothesis campaign (48 m shared conveyor, 6 m pick distance, 13 frozen scenarios)."
+            ),
+            dimensions_m=None,
+            rack_count=None,
+            belt_length_m=48.0,
+            packing_stations_max=8,
+            consolidation_slots_max=48,
+            charging_stations_total=None,
+            layout_id=None,
+            layout_sha256=None,
+            scientific_scope="Historical frozen 2,700-run benchmark (H1–H3). Do not extrapolate directly to large_warehouse_v1.",
+        ),
+    ]
+
+
 def build_scenario_with_stress(
     scenario_path: Path,
     scenario_seed: int,
     *,
+    warehouse_profile: str | None = None,
     planning_horizon_s: float | None = None,
     replan_s: float | None = None,
     commitment_s: float | None = None,
     stress_config: dict[str, Any] | None = None,
 ) -> Scenario:
-    """Resolve a Scenario from JSON with optional validated physical & demand overrides."""
+    """Resolve a Scenario from JSON with optional validated physical profile & demand overrides."""
     raw = json.loads(scenario_path.read_text(encoding="utf-8"))
+    base_profile = raw.get("config", {}).get("warehouse_profile", BENCHMARK_4ZONE_PROFILE)
+
+    if warehouse_profile == BENCHMARK_4ZONE_PROFILE and base_profile == LARGE_WAREHOUSE_PROFILE:
+        raise ValueError("Cannot apply benchmark_4zone profile to a native large_warehouse_v1 scenario")
+
+    if warehouse_profile == LARGE_WAREHOUSE_PROFILE and base_profile != LARGE_WAREHOUSE_PROFILE:
+        # Apply full-scale 180x120m physical topology over the chosen demand/fault template
+        src_cfg = raw.get("config", {})
+        large_cfg = large_warehouse_default_config_dict(
+            robots_per_zone=max(2, min(16, int(src_cfg.get("zones", [{}])[0].get("robots", 4)))),
+            buffer_slots_per_zone=max(2, min(16, int(src_cfg.get("zones", [{}])[0].get("buffer_slots", 6)))),
+            consolidation_slots=min(120, max(12, int(src_cfg.get("consolidation_slots", 20)))),
+            packing_stations=min(5, max(2, int(src_cfg.get("packing_stations", 5)))),
+            charging_capacity=16,
+        )
+        if src_cfg.get("preparation_cv") is not None:
+            large_cfg["preparation_cv"] = float(src_cfg["preparation_cv"])
+        raw["config"] = large_cfg
+        # Scale arrival spacing / drain window safely for 523.7m perimeter conveyor transit (~262s)
+        if "demand" in raw:
+            raw["demand"] = dict(raw["demand"])
+            raw["demand"]["interval_s"] = max(float(raw["demand"].get("interval_s", 10.0)), 10.0)
+            raw["demand"]["due_after_s"] = max(float(raw["demand"].get("due_after_s", 420.0)), 420.0)
+        raw["drain_limit_s"] = max(float(raw.get("drain_limit_s", 1200.0)), 1200.0)
+        raw.pop("horizon_s", None)
+
     if stress_config:
         cfg = deepcopy(raw.get("config", {}))
+        active_profile = cfg.get("warehouse_profile", BENCHMARK_4ZONE_PROFILE)
         zones = list(cfg.get("zones", []))
         if not zones:
-            zones = [
-                {"id": "Z1", "entry_m": 0, "robots": 2, "buffer_slots": 4, "pick_distance_m": 6},
-                {"id": "Z2", "entry_m": 12, "robots": 2, "buffer_slots": 4, "pick_distance_m": 6},
-                {"id": "Z3", "entry_m": 24, "robots": 2, "buffer_slots": 4, "pick_distance_m": 6},
-                {"id": "Z4", "entry_m": 36, "robots": 2, "buffer_slots": 4, "pick_distance_m": 6},
-            ]
+            if active_profile == LARGE_WAREHOUSE_PROFILE:
+                zones = large_warehouse_default_config_dict()["zones"]
+            else:
+                zones = [
+                    {"id": "Z1", "entry_m": 0, "robots": 2, "buffer_slots": 4, "pick_distance_m": 6},
+                    {"id": "Z2", "entry_m": 12, "robots": 2, "buffer_slots": 4, "pick_distance_m": 6},
+                    {"id": "Z3", "entry_m": 24, "robots": 2, "buffer_slots": 4, "pick_distance_m": 6},
+                    {"id": "Z4", "entry_m": 36, "robots": 2, "buffer_slots": 4, "pick_distance_m": 6},
+                ]
         if stress_config.get("robots_per_zone") is not None:
             for z in zones:
                 z["robots"] = int(stress_config["robots_per_zone"])
@@ -64,13 +161,22 @@ def build_scenario_with_stress(
         for key in (
             "consolidation_slots",
             "packing_stations",
+            "charging_capacity",
             "packing_s",
             "belt_speed_mps",
             "safe_gap_m",
             "preparation_cv",
         ):
             if stress_config.get(key) is not None:
-                cfg[key] = stress_config[key]
+                val = stress_config[key]
+                if active_profile == LARGE_WAREHOUSE_PROFILE:
+                    if key == "packing_stations":
+                        val = min(5, int(val))
+                    elif key == "consolidation_slots":
+                        val = min(120, int(val))
+                    elif key == "charging_capacity":
+                        val = min(16, int(val))
+                cfg[key] = val
         raw["config"] = cfg
 
         # Demand overrides: preserve CRN streams driven solely by stream_seed(scenario_seed, "orders").

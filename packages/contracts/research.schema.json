@@ -172,6 +172,14 @@
         },
         "title": "Scenarios",
         "type": "array"
+      },
+      "warehouse_profiles": {
+        "items": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "title": "Warehouse Profiles",
+        "type": "array"
       }
     },
     "required": [
@@ -529,7 +537,7 @@
           "order_count": {
             "anyOf": [
               {
-                "maximum": 200,
+                "maximum": 300,
                 "minimum": 1,
                 "type": "integer"
               },
@@ -588,7 +596,7 @@
           "robots_per_zone": {
             "anyOf": [
               {
-                "maximum": 6,
+                "maximum": 16,
                 "minimum": 1,
                 "type": "integer"
               },
@@ -616,7 +624,7 @@
           "consolidation_slots": {
             "anyOf": [
               {
-                "maximum": 48,
+                "maximum": 120,
                 "minimum": 4,
                 "type": "integer"
               },
@@ -641,6 +649,20 @@
             "default": null,
             "title": "Packing Stations"
           },
+          "charging_capacity": {
+            "anyOf": [
+              {
+                "maximum": 16,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Charging Capacity"
+          },
           "packing_s": {
             "anyOf": [
               {
@@ -658,7 +680,7 @@
           "belt_speed_mps": {
             "anyOf": [
               {
-                "maximum": 2.0,
+                "maximum": 2.4,
                 "minimum": 0.5,
                 "type": "number"
               },
@@ -720,6 +742,22 @@
     },
     "additionalProperties": false,
     "properties": {
+      "warehouse_profile": {
+        "anyOf": [
+          {
+            "enum": [
+              "benchmark_4zone",
+              "large_warehouse_v1"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Warehouse Profile"
+      },
       "scenario": {
         "default": "balanced",
         "pattern": "^[a-z_]+$",
@@ -1101,6 +1139,19 @@
           "finished": {
             "title": "Finished",
             "type": "boolean"
+          },
+          "topology": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Topology"
           }
         },
         "required": [

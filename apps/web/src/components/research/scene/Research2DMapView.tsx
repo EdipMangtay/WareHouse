@@ -229,25 +229,42 @@ export const Research2DMapView = memo(function Research2DMapView({
                         {`CONSOLIDATION · SORT-01..05 (${state.consolidation.reserved_slots}/${state.consolidation.capacity_slots})`}
                     </text>
                 )}
-                {Array.from({ length: state.consolidation.capacity_slots }, (_, i) => {
-                    const p = largeConsolidationSlot(i);
-                    return (
-                        <rect
-                            key={i}
-                            x={p[0] - 0.8}
-                            y={p[2] - 0.8}
-                            width={1.6}
-                            height={1.6}
-                            rx={0.25}
-                            fill={i < state.consolidation.reserved_slots ? '#14b8a6' : '#354e5a'}
-                        />
-                    );
-                })}
+                {state.topology?.consolidation_slots_coords
+                    ? Object.entries(state.topology.consolidation_slots_coords)
+                          .slice(0, state.consolidation.capacity_slots)
+                          .map(([slotId, p]) => {
+                              const occupied = Object.values(state.consolidation.slot_map ?? {}).includes(slotId);
+                              return (
+                                  <rect
+                                      key={slotId}
+                                      x={p[0] - 0.8}
+                                      y={p[2] - 0.8}
+                                      width={1.6}
+                                      height={1.6}
+                                      rx={0.25}
+                                      fill={occupied ? '#14b8a6' : '#354e5a'}
+                                  />
+                              );
+                          })
+                    : Array.from({ length: state.consolidation.capacity_slots }, (_, i) => {
+                          const p = largeConsolidationSlot(i, state);
+                          return (
+                              <rect
+                                  key={i}
+                                  x={p[0] - 0.8}
+                                  y={p[2] - 0.8}
+                                  width={1.6}
+                                  height={1.6}
+                                  rx={0.25}
+                                  fill={i < state.consolidation.reserved_slots ? '#14b8a6' : '#354e5a'}
+                              />
+                          );
+                      })}
             </g>
 
-            {/* Packing Stations (P1..Pk mapped onto real PACK-01..05) */}
+            {/* Packing Stations (P1..P5 mapped 1-to-1 onto real PACK-01..05) */}
             {state.packing.map((p, idx) => {
-                const pos = largePackingPosition(idx);
+                const pos = largePackingPosition(idx, state);
                 const fill = p.failed_until_s != null ? '#be123c' : p.order_id ? '#059669' : '#2d4755';
                 return (
                     <g
@@ -260,7 +277,7 @@ export const Research2DMapView = memo(function Research2DMapView({
                     >
                         <rect x={pos[0] - 5.5} y={pos[2] - 2.6} width={11} height={5.2} rx={0.7} fill={fill} stroke="#94a3b8" strokeWidth={0.45} />
                         <text x={pos[0]} y={pos[2] + 1.1} textAnchor="middle" fontSize={3.1} fontWeight={700} fill="#f8fafc">
-                            {p.id}
+                            {p.physical_id ?? p.id}
                         </text>
                     </g>
                 );
@@ -282,18 +299,25 @@ export const Research2DMapView = memo(function Research2DMapView({
                 />
             ))}
 
-            {/* 16 Charging Stations */}
-            {layout.charging_stations.map(ch => (
-                <rect
-                    key={ch.id}
-                    x={ch.position[0] - 1.1}
-                    y={ch.position[2] - 0.7}
-                    width={2.2}
-                    height={1.4}
-                    fill="#38bdf8"
-                    fillOpacity={0.65}
-                />
-            ))}
+            {/* 16 Physical Charging Stations (highlighted by exclusive charging_bays ownership) */}
+            {layout.charging_stations.map(ch => {
+                const occupied = Boolean(state.topology?.charging_bays?.[ch.id]);
+                return (
+                    <rect
+                        key={ch.id}
+                        x={ch.position[0] - 1.1}
+                        y={ch.position[2] - 0.7}
+                        width={2.2}
+                        height={1.4}
+                        fill={occupied ? '#38bdf8' : '#335c67'}
+                        fillOpacity={occupied ? 0.95 : 0.65}
+                        stroke={occupied ? '#e0f2fe' : 'none'}
+                        strokeWidth={occupied ? 0.35 : 0}
+                    >
+                        <title>{`${ch.id}${occupied ? ` · Şarjda: ${state.topology?.charging_bays?.[ch.id]}` : ' · Boş'}`}</title>
+                    </rect>
+                );
+            })}
 
             {/* Live Research Carriers on Induction / Exterior Belt / Consolidation / Packing */}
             {state.carriers

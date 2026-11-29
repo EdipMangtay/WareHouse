@@ -5,6 +5,7 @@ Policy = Literal["fifo", "order_aware", "gwo_conveyor", "local_search", "gwo_int
 PolicyCode = Literal["B1", "B2", "B3", "B4", "P1"]
 InterruptionMode = Literal["replanning", "simple_repair"]
 PredictorName = Literal["physical", "historical"]
+WarehouseProfile = Literal["benchmark_4zone", "large_warehouse_v1"]
 
 
 class StrictModel(BaseModel):
@@ -39,6 +40,7 @@ class CatalogResponse(StrictModel):
     interruption_mode_details: list[InterruptionModeDescriptor]
     predictors: list[PredictorName] = Field(default_factory=lambda: ["physical", "historical"])
     scenarios: list[str]
+    warehouse_profiles: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class ScheduledFault(StrictModel):
@@ -50,22 +52,24 @@ class ScheduledFault(StrictModel):
 
 class StressConfig(StrictModel):
     """Explicit physical & demand scenario overrides (requires a new session)."""
-    order_count: int | None = Field(default=None, ge=1, le=200)
+    order_count: int | None = Field(default=None, ge=1, le=300)
     arrival_interval_s: float | None = Field(default=None, ge=0.5, le=120.0)
     multi_zone_ratio: float | None = Field(default=None, ge=0.0, le=1.0)
     zone_weights: list[float] | None = Field(default=None, min_length=4, max_length=4)
-    robots_per_zone: int | None = Field(default=None, ge=1, le=6)
+    robots_per_zone: int | None = Field(default=None, ge=1, le=16)
     buffer_slots_per_zone: int | None = Field(default=None, ge=1, le=16)
-    consolidation_slots: int | None = Field(default=None, ge=4, le=48)
+    consolidation_slots: int | None = Field(default=None, ge=4, le=120)
     packing_stations: int | None = Field(default=None, ge=1, le=8)
+    charging_capacity: int | None = Field(default=None, ge=1, le=16)
     packing_s: float | None = Field(default=None, ge=1.0, le=60.0)
-    belt_speed_mps: float | None = Field(default=None, ge=0.5, le=2.0)
+    belt_speed_mps: float | None = Field(default=None, ge=0.5, le=2.4)
     safe_gap_m: float | None = Field(default=None, ge=0.2, le=3.0)
     preparation_cv: float | None = Field(default=None, ge=0.0, le=0.8)
     scheduled_faults: list[ScheduledFault] | None = Field(default=None, max_length=20)
 
 
 class CreateSession(StrictModel):
+    warehouse_profile: WarehouseProfile | None = None
     scenario: str = Field(default="balanced", pattern=r"^[a-z_]+$")
     scenario_seed: int = 42
     algorithm_seed: int = 7
@@ -82,6 +86,7 @@ class CreateSession(StrictModel):
 
 
 class CreateArena(StrictModel):
+    warehouse_profile: WarehouseProfile | None = None
     scenario: str = Field(default="multi_zone", pattern=r"^[a-z_]+$")
     scenario_seed: int = 1001
     algorithm_seed: int = 7
@@ -100,6 +105,7 @@ class SaveCaseRequest(StrictModel):
 
 
 class BatchExperimentRequest(StrictModel):
+    warehouse_profile: WarehouseProfile | None = None
     scenario: str = Field(default="multi_zone", pattern=r"^[a-z_]+$")
     policies: list[Policy] = Field(
         default_factory=lambda: ["fifo", "order_aware", "gwo_conveyor", "local_search", "gwo_integrated"],
@@ -197,6 +203,7 @@ class Snapshot(StrictModel):
     decisions: list[dict[str, Any]]
     metrics: dict[str, Any]
     finished: bool
+    topology: dict[str, Any] | None = None
 
 
 class SessionFrame(StrictModel):

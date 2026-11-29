@@ -28,6 +28,7 @@ from .diagnostics import (
     build_scenario_with_stress,
     compute_workload_telemetry,
     enrich_diagnostics_with_realized,
+    resolve_scenario_path,
 )
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -144,8 +145,8 @@ class BatchJob:
                     raise ValueError(f"unknown saved case: {req.case_id}")
                 base_case_manifest = json.loads(cpath.read_text(encoding="utf-8")).get("scenario_manifest")
 
-            scenario_path = ROOT / "experiments/scenarios" / f"{req.scenario}.json"
-            if base_case_manifest is None and not scenario_path.is_file():
+            scenario_path = resolve_scenario_path(ROOT, req.scenario)
+            if base_case_manifest is None and scenario_path is None:
                 raise ValueError(f"unknown scenario: {req.scenario}")
 
             for seed_offset in range(req.seeds):
@@ -153,7 +154,13 @@ class BatchJob:
                 if base_case_manifest is not None and seed_offset == 0:
                     scenario = Scenario.from_manifest(base_case_manifest)
                 else:
-                    scenario = build_scenario_with_stress(scenario_path, ext_seed, stress_config=stress)
+                    assert scenario_path is not None
+                    scenario = build_scenario_with_stress(
+                        scenario_path,
+                        ext_seed,
+                        warehouse_profile=req.warehouse_profile,
+                        stress_config=stress,
+                    )
 
                 for pol, mode in self.policy_modes:
                     sim = Simulation(

@@ -144,6 +144,12 @@ export const SCENARIO_NAMES: Record<string, string> = {
     robot_failure: 'Robot arızası',
     belt_stop: 'Konveyör kesintisi',
     packing_outage: 'Paketleme kesintisi',
+    large_high_density: 'Büyük Depo v1 · Yüksek Yoğunluk Tam Filo (48 robot · 120 sipariş)',
+    large_balanced: 'Büyük Depo v1 · Dengeli 4-Bölge (247 raf)',
+    large_multi_zone: 'Büyük Depo v1 · Çok Bölgeli Senkronizasyon (523.7 m bant)',
+    large_hot_zone: 'Büyük Depo v1 · Yoğun Z4/Z2 Sıcak Bölge',
+    large_near_capacity: 'Büyük Depo v1 · Kapasiteye Yakın Stres + Şarj',
+    large_disruptions: 'Büyük Depo v1 · Bileşik Kaynak Kesintileri (H3)',
 };
 export const ROBOT_NAMES: Record<string, string> = { IDLE: 'Hazır', ASSIGNED: 'Görev atandı', MOVING_TO_PICK: 'Rafa gidiyor', PICKING: 'Ürünü alıyor', CARRYING: 'Tampona taşıyor', DROPPING: 'Bırakıyor', WAITING: 'Bekliyor', CHARGING: 'Şarj oluyor', FAILED: 'Arızalı' };
 export const ORDER_NAMES: Record<string, string> = { WAITING_ADMISSION: 'Alan bekliyor', PREPARING: 'Hazırlanıyor', WAITING_PACKING: 'Paketleme sırası', PACKING: 'Paketleniyor', COMPLETED: 'Sevkiyata hazır' };

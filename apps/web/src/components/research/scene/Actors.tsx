@@ -299,9 +299,10 @@ export const Actors = memo(function Actors({
             ))}
             {indexed.shelfItems.map((item, i) => {
                 const binding = getZoneBinding(item.zone_id, indexed.zoneIndexById.get(item.zone_id) ?? 0);
-                const aisleZ = binding.openAislesZ[i % binding.openAislesZ.length];
+                const sx = item.shelf_position ? item.shelf_position[0] : binding.aislePickX;
+                const sz = item.shelf_position ? item.shelf_position[1] : binding.openAislesZ[i % binding.openAislesZ.length];
                 return (
-                    <group key={item.id} position={[binding.aislePickX, 0, aisleZ]}>
+                    <group key={item.id} position={[sx, 0, sz]}>
                         <mesh
                             geometry={shelfRing}
                             material={basicMaterial(palette.selection)}
@@ -313,7 +314,7 @@ export const Actors = memo(function Actors({
                         {labels && (
                             <SceneLabel at={[0, 2.2, 0]} target={{ kind: 'zone', id: item.zone_id }} active>
                                 <b>{item.id}</b>
-                                <span>{binding.displayName} · rafta</span>
+                                <span>{item.rack_id ? `${item.rack_id} · rafta` : `${binding.displayName} · rafta`}</span>
                             </SceneLabel>
                         )}
                     </group>

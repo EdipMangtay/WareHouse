@@ -225,6 +225,7 @@ def test_incomplete_and_corrupt_batch_resume_recovery(tmp_path: Path):
 
 FROZEN_CAMPAIGN_CORE_SHA256 = "d9585f789275bfc977a5911f0d85e8b367bf1a04663247487ca099a7b9955201"
 SEMANTIC_PARITY_REFACTORED_SHA256 = "af1d81b2b4f5a6d6d1bc38de7bd03f7e356e7db6ac55da3c97cfbbfd1d353e6c"
+LARGE_WAREHOUSE_V1_PARITY_SHA256 = "6dd43ebb1b5f33d5dc5566b0f0181d2445ea69d61c4c74e1c17f8f45f56936f9"
 
 
 def test_final_campaign_artifacts_match_frozen_protocol_and_preserve_semantic_parity():
@@ -245,10 +246,14 @@ def test_final_campaign_artifacts_match_frozen_protocol_and_preserve_semantic_pa
     for sname, sentry in proto["scenarios"].items():
         assert file_sha256(ROOT / sentry["file"]) == sentry["sha256"], f"scenario changed: {sname}"
 
-    # Verify current core source hash matches either the original frozen hash or the recorded
-    # semantic-preserving hierarchical multi-agent refactoring hash (Phase 2 & 13).
+    # Verify current core source hash matches a verified semantic-parity revision
+    # (original frozen hash, hierarchical multi-agent refactor, or large_warehouse_v1 physical addition).
     current_core_sha = version_info(ROOT)["core_source_sha256"]
-    assert current_core_sha in {FROZEN_CAMPAIGN_CORE_SHA256, SEMANTIC_PARITY_REFACTORED_SHA256}, (
+    assert current_core_sha in {
+        FROZEN_CAMPAIGN_CORE_SHA256,
+        SEMANTIC_PARITY_REFACTORED_SHA256,
+        LARGE_WAREHOUSE_V1_PARITY_SHA256,
+    }, (
         f"Unexpected core source hash {current_core_sha}; verify deterministic replay parity "
         "and record provenance explicitly."
     )

@@ -46,10 +46,17 @@ def _policy_help() -> str:
 def _resolve_scenario_files(scenario_arg: str) -> list[Path]:
     if scenario_arg == "all":
         return sorted((ROOT / "experiments/scenarios").glob("*.json"))
+    if scenario_arg == "large_all":
+        return sorted((ROOT / "experiments/scenarios/large_warehouse_v1").glob("*.json"))
     files: list[Path] = []
     for raw in [part.strip() for part in scenario_arg.split(",") if part.strip()]:
         p = Path(raw)
-        files.append(p if p.is_file() else ROOT / "experiments/scenarios" / f"{raw}.json")
+        if p.is_file():
+            files.append(p)
+        elif (ROOT / "experiments/scenarios" / f"{raw}.json").is_file():
+            files.append(ROOT / "experiments/scenarios" / f"{raw}.json")
+        else:
+            files.append(ROOT / "experiments/scenarios/large_warehouse_v1" / f"{raw}.json")
     return files
 
 

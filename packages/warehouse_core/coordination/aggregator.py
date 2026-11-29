@@ -78,8 +78,12 @@ class GlobalStateAggregator:
         # Shared conveyor & merge availability
         headway_m = round(c.carrier_length_m + c.safe_gap_m, 9)
         on_belt = [car for car in s.carriers.values() if car.state == "ON_BELT"]
-        carrier_positions = tuple(
-            dict(
+        topo = getattr(engine, "topology", None)
+        carrier_positions_list: list[dict] = []
+        for car in sorted(s.carriers.values(), key=lambda x: x.id):
+            if car.state == "CONSUMED":
+                continue
+            entry = dict(
                 carrier_id=car.id,
                 order_id=car.order_id,
                 item_id=car.item_id,
@@ -88,9 +92,14 @@ class GlobalStateAggregator:
                 state=car.state,
                 position_m=round(car.position_m, 4),
             )
-            for car in sorted(s.carriers.values(), key=lambda x: x.id)
-            if car.state != "CONSUMED"
-        )
+            if topo is not None and car.state == "ON_BELT":
+                wpos, _, seg_id = topo.sample_belt_world(car.position_m)
+                entry["world_position"] = list(wpos)
+                entry["segment_id"] = seg_id
+            elif topo is not None and car.consolidation_slot_id:
+                entry["consolidation_slot_id"] = car.consolidation_slot_id
+            carrier_positions_list.append(entry)
+        carrier_positions = tuple(carrier_positions_list)
 
         merge_availability: dict[str, dict] = {}
         for z in c.zones:
@@ -134,6 +143,7 @@ class GlobalStateAggregator:
         packing_stations = tuple(
             dict(
                 station_id=p.id,
+                physical_id=p.physical_id,
                 order_id=p.order_id,
                 busy=p.order_id is not None,
                 failed=p.failed_until_s is not None,

@@ -5,6 +5,7 @@ import random
 from time import perf_counter
 
 from warehouse_core.domain.models import ACTIVE_ROBOT_TASK_STATES, State, Robot, PackingStation, Order, Item, PickTask
+from warehouse_core.domain.topology import resolve_topology
 from warehouse_core.coordination.coordinator import GlobalCoordinator
 from warehouse_core.coordination.zone import ZoneAgent
 from warehouse_core.optimization.representation import Priorities
@@ -32,6 +33,12 @@ class Simulation:
         if population_size is not None and (type(population_size) is not int or population_size < 3 or population_size > 256):
             raise ValueError("population_size must be an integer between 3 and 256")
         self.scenario, self.config = scenario, scenario.config
+        self.topology = resolve_topology(self.config.warehouse_profile)
+        self.effective_charging_capacity = (
+            self.config.charging_capacity
+            if self.config.charging_capacity is not None
+            else (len(self.topology.charger_order) if self.topology is not None else 10**6)
+        )
         self.policy, self.algorithm_seed = policy, algorithm_seed
         self.interruption_mode = interruption_mode
         self.predictor_name = predictor
@@ -51,7 +58,17 @@ class Simulation:
             )
             for z in self.config.zones
         }
-        self.state.packing = {f"P{i+1}": PackingStation(f"P{i+1}") for i in range(self.config.packing_stations)}
+        self.state.packing = {
+            f"P{i+1}": PackingStation(
+                f"P{i+1}",
+                physical_id=(
+                    self.topology.packing_stations[f"P{i+1}"].physical_id
+                    if self.topology is not None and f"P{i+1}" in self.topology.packing_stations
+                    else None
+                ),
+            )
+            for i in range(self.config.packing_stations)
+        }
         self.book, self.telemetry = ReservationBook(self.config), Recorder()
         self.predictor = create_predictor(predictor)
         # Pre-execution predictions stored per active entity for leak-free MAE/RMSE tracking.
@@ -81,6 +98,8 @@ class Simulation:
         clone = Simulation.__new__(Simulation)
         clone.scenario = self.scenario if stripped_scenario is None else stripped_scenario
         clone.config = self.config
+        clone.topology = self.topology
+        clone.effective_charging_capacity = self.effective_charging_capacity
         clone.policy = self.policy
         clone.algorithm_seed = self.algorithm_seed
         clone.interruption_mode = self.interruption_mode
@@ -193,11 +212,43 @@ class Simulation:
         if any(z not in self.zones for z in components) or not 0 <= arrival <= self.now + 1e-8 or not math.isfinite(due) or due < arrival:
             raise ValueError("invalid zones or order times")
         ids = [f"{oid}:I{i+1}" for i in range(len(components))]
+        explicit_shelves = spec.get("shelves")
         self.state.orders[oid] = Order(oid, arrival, due, ids)
-        for iid, zone in zip(ids, components):
-            self.state.items[iid] = Item(iid, f"SKU:{zone}", oid, zone)
+        for idx, (iid, zone) in enumerate(zip(ids, components)):
+            rack_id: str | None = None
+            shelf_id: str | None = None
+            shelf_pos: tuple[float, float] | None = None
+            route_dist: float | None = None
+            if self.topology is not None:
+                if explicit_shelves and idx < len(explicit_shelves) and explicit_shelves[idx] in self.topology.shelves_by_id:
+                    shelf = self.topology.shelves_by_id[explicit_shelves[idx]]
+                    if shelf.zone_id != zone:
+                        raise ValueError(f"shelf {shelf.id} belongs to {shelf.zone_id}, not {zone}")
+                else:
+                    shelf = self.topology.select_shelf_for_item(zone, iid, self.scenario.stream_seeds["orders"])
+                rack_id = shelf.rack_id
+                shelf_id = shelf.id
+                shelf_pos = shelf.access_point
+                route_dist = shelf.route_distance_m
+            self.state.items[iid] = Item(
+                iid,
+                f"SKU:{rack_id or zone}",
+                oid,
+                zone,
+                rack_id=rack_id,
+                shelf_id=shelf_id,
+                shelf_position=shelf_pos,
+            )
             tid = f"T:{iid}"
-            self.state.tasks[tid] = PickTask(tid, oid, iid, zone)
+            self.state.tasks[tid] = PickTask(
+                tid,
+                oid,
+                iid,
+                zone,
+                rack_id=rack_id,
+                shelf_id=shelf_id,
+                route_distance_m=route_dist,
+            )
         self.emit("ORDER_ARRIVED", order_id=oid, item_ids=ids)
         self.request_replan("new_order")
 

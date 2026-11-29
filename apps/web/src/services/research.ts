@@ -34,6 +34,13 @@ export interface VerifiedResultsResponse {
     analysis?: Record<string, unknown>;
 }
 
+export interface LargeWarehouseResultsResponse {
+    available: boolean;
+    profile: 'large_warehouse_v1';
+    detail?: string;
+    analysis?: Record<string, unknown>;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const response = await fetch(researchUrl(path), { ...init, headers: { 'Content-Type': 'application/json', ...init?.headers } });
     if (!response.ok) {
@@ -46,6 +53,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const researchApi = {
     catalog: () => request<CatalogResponse>('/catalog'),
     results: () => request<VerifiedResultsResponse>('/results'),
+    resultsLargeV1: () => request<LargeWarehouseResultsResponse>('/results/large_warehouse_v1'),
     create: (body: CreateSession) => request<SessionFrame>('/sessions', { method: 'POST', body: JSON.stringify(body) }),
     state: (id: string) => request<SessionFrame>(`/sessions/${id}`),
     diagnostics: (id: string) => request<SessionDiagnosticsResponse>(`/sessions/${id}/diagnostics`),

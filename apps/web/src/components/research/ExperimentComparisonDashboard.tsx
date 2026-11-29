@@ -258,6 +258,64 @@ function ScenarioBarChart({ cells }: { cells: DescriptiveCell[] }) {
     );
 }
 
+export interface LargeV1CampaignData {
+    campaign_id: string;
+    generated_at_utc?: string;
+    scientific_scope?: string;
+    topology?: {
+        profile_id: string;
+        layout_id: string;
+        layout_sha256: string;
+        dimensions_m: number[];
+        rack_count: number;
+        belt_length_m: number;
+        consolidation_slots_max: number;
+        packing_stations_max: number;
+        charging_stations_total: number;
+    };
+    protocol?: {
+        scenarios: string[];
+        seeds: number[];
+        algorithm_seed: number;
+        search_budget: number;
+        population_size: number;
+        total_runs: number;
+        runs_with_open_orders: number;
+    };
+    overall_by_policy?: Record<string, {
+        policy: string;
+        policy_code: string;
+        n: number;
+        mean_completion_s: { mean: number | null; std: number | null };
+        p95_completion_s: { mean: number | null };
+        target_miss_rate: { mean: number | null };
+        mean_decision_ms: { mean: number | null };
+        wall_clock_run_ms: { mean: number | null };
+    }>;
+    paired_p1_vs_baselines?: Record<string, {
+        n_pairs: number;
+        mean_diff_s: number;
+        std_diff_s: number;
+        mean_pct_change: number;
+        paired_t_stat: number;
+        cohens_dz: number;
+        wins: number;
+        ties: number;
+        losses: number;
+    }>;
+    descriptive_by_scenario?: Record<string, Record<string, {
+        policy: string;
+        policy_code: string;
+        interruption_mode: string;
+        n: number;
+        completed_orders_total: number;
+        open_orders_total: number;
+        mean_completion_s: { mean: number | null; std: number | null };
+        p95_completion_s: { mean: number | null };
+        mean_decision_ms: { mean: number | null };
+    }>>;
+}
+
 export function ExperimentComparisonDashboard({
     close,
     initialData,
@@ -266,11 +324,12 @@ export function ExperimentComparisonDashboard({
     initialData?: CampaignAnalysisData | null;
 }) {
     const [data, setData] = useState<CampaignAnalysisData | null>(initialData ?? null);
+    const [largeV1, setLargeV1] = useState<LargeV1CampaignData | null>(null);
     const [figures, setFigures] = useState<string[]>([]);
     const [loading, setLoading] = useState(!initialData);
     const [sourceLabel, setSourceLabel] = useState(initialData ? 'İçe aktarılan veri' : 'Doğrulanmış final analizi');
     const [statusMsg, setStatusMsg] = useState('');
-    const [tab, setTab] = useState<'hypotheses' | 'scenarios' | 'sensitivity' | 'figures'>('hypotheses');
+    const [tab, setTab] = useState<'hypotheses' | 'scenarios' | 'sensitivity' | 'figures' | 'large_v1'>('hypotheses');
     const [selectedScenario, setSelectedScenario] = useState('multi_zone');
     const [activeHypothesis, setActiveHypothesis] = useState<'H1_p1_vs_b3' | 'H2_p1_vs_b4' | 'H2_p1_vs_b2' | 'H3_replanning_vs_simple_repair'>('H1_p1_vs_b3');
     const trap = useFocusTrap<HTMLDivElement>(true);
@@ -284,6 +343,11 @@ export function ExperimentComparisonDashboard({
     useEffect(() => {
         if (initialData) return;
         let alive = true;
+        researchApi.resultsLargeV1().then(res => {
+            if (alive && res.available && res.analysis) {
+                setLargeV1(res.analysis as unknown as LargeV1CampaignData);
+            }
+        }).catch(() => {});
         researchApi.results().then(res => {
             if (!alive) return;
             setFigures(res.figures ?? []);
@@ -362,6 +426,9 @@ export function ExperimentComparisonDashboard({
                     <button role="tab" aria-selected={tab === 'scenarios'} onClick={() => setTab('scenarios')}>Senaryo Karşılaştırması ({scenarios.length})</button>
                     <button role="tab" aria-selected={tab === 'sensitivity'} onClick={() => setTab('sensitivity')} disabled={!data.algorithm_seed_sensitivity && !data.wall_clock_sensitivity}>Duyarlılık & Güvenilirlik</button>
                     <button role="tab" aria-selected={tab === 'figures'} onClick={() => setTab('figures')} disabled={!figures.length}>Yayın Grafikleri ({figures.length})</button>
+                    <button role="tab" aria-selected={tab === 'large_v1'} onClick={() => setTab('large_v1')} disabled={!largeV1} data-testid="tab-large-v1-results">
+                        Büyük Depo v1 ({largeV1?.protocol?.total_runs ?? 0} Koşu)
+                    </button>
                 </div>
 
                 <div className="wt-dashboard-body">
@@ -568,6 +635,94 @@ export function ExperimentComparisonDashboard({
                                     <img src={researchFigureUrl(name)} alt={name} loading="lazy"/>
                                 </figure>
                             ))}
+                        </div>
+                    )}
+
+                    {tab === 'large_v1' && largeV1 && (
+                        <div data-testid="large-v1-results-panel">
+                            <p className="wt-warning-box" role="note" style={{ marginBottom: 12 }}>
+                                <b>Ayrı Bilimsel Konfigürasyon (large_warehouse_v1):</b> Bu sonuçlar gerçek 180×120×14 m, {largeV1.topology?.rack_count ?? 247} raflı, {largeV1.topology?.belt_length_m ?? 523.7} m yönlü çevre konveyörlü fiziksel model üzerindeki bağımsız {largeV1.protocol?.total_runs ?? 130} koşuluk CRN kampanyasına aittir. Dondurulmuş 2.700 koşuluk <code>benchmark_4zone</code> kampanyası ile karıştırılmaz.
+                            </p>
+                            {largeV1.topology && largeV1.protocol && (
+                                <div className="wt-integrity-strip" style={{ marginBottom: 12 }}>
+                                    <span>Topoloji: <b>{largeV1.topology.layout_id}</b></span>
+                                    <span>Layout SHA-256: <b><code>{largeV1.topology.layout_sha256.slice(0, 12)}…</code></b></span>
+                                    <span>Kaynaklar: <b>{largeV1.topology.rack_count} raf · {largeV1.topology.consolidation_slots_max} SORT · {largeV1.topology.packing_stations_max} PACK · {largeV1.topology.charging_stations_total} şarj</b></span>
+                                    <span>CRN Tohumları: <b>{largeV1.protocol.seeds.join(', ')}</b></span>
+                                    <span>Bütçe: <b>{largeV1.protocol.search_budget}</b></span>
+                                    <span>Açık siparişli koşu: <b>{largeV1.protocol.runs_with_open_orders}</b></span>
+                                </div>
+                            )}
+
+                            {largeV1.overall_by_policy && <>
+                                <h3>Genel Politika Performansı (5 Büyük Depo Senaryosu · n = 25 Koşu / Politika)</h3>
+                                <div className="wt-table-scroll" style={{ marginBottom: 14 }}>
+                                    <table>
+                                        <thead><tr><th>Politika</th><th>Koşu</th><th>Ort. Tamamlanma (s)</th><th>SS (s)</th><th>Ort. P95 (s)</th><th>Hedef Sapma</th><th>Ort. Karar (ms)</th><th>Ort. Koşu Süresi (ms)</th></tr></thead>
+                                        <tbody>
+                                            {Object.entries(largeV1.overall_by_policy).map(([k, st]) => (
+                                                <tr key={k}>
+                                                    <td><b>{st.policy_code}</b> — {POLICY_NAMES[st.policy as keyof typeof POLICY_NAMES] ?? st.policy}</td>
+                                                    <td>{st.n}</td>
+                                                    <td><b>{fmt(st.mean_completion_s.mean, 2)}</b></td>
+                                                    <td>{fmt(st.mean_completion_s.std, 2)}</td>
+                                                    <td>{fmt(st.p95_completion_s.mean, 2)}</td>
+                                                    <td>{st.target_miss_rate.mean != null ? `${(st.target_miss_rate.mean * 100).toFixed(1)}%` : '—'}</td>
+                                                    <td>{fmt(st.mean_decision_ms.mean, 1)}</td>
+                                                    <td>{fmt(st.wall_clock_run_ms.mean, 1)}</td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </>}
+
+                            {largeV1.paired_p1_vs_baselines && <>
+                                <h3>Eşleşik CRN Karşılaştırmaları: P1 Entegre GWO vs Referanslar (Negatif = P1 Daha Hızlı)</h3>
+                                <div className="wt-table-scroll" style={{ marginBottom: 14 }}>
+                                    <table>
+                                        <thead><tr><th>Karşılaştırma</th><th>Çift (n)</th><th>Ort. Fark (s)</th><th>% Değişim</th><th>Eşleşik t</th><th>Cohen d_z</th><th>G / B / K</th></tr></thead>
+                                        <tbody>
+                                            {Object.entries(largeV1.paired_p1_vs_baselines).map(([k, p]) => (
+                                                <tr key={k}>
+                                                    <td><code>{k}</code></td>
+                                                    <td>{p.n_pairs}</td>
+                                                    <td><b>{fmtSigned(p.mean_diff_s, 2, ' s')}</b></td>
+                                                    <td>{fmtSigned(p.mean_pct_change, 2, '%')}</td>
+                                                    <td>{fmtSigned(p.paired_t_stat, 2)}</td>
+                                                    <td>{fmtSigned(p.cohens_dz, 3)}</td>
+                                                    <td>{p.wins} / {p.ties} / {p.losses}</td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </>}
+
+                            {largeV1.descriptive_by_scenario && <>
+                                <h3>Senaryo Bazlı Kırılım (5 Tohum / Hücre · 0 Açık Sipariş)</h3>
+                                <div className="wt-table-scroll">
+                                    <table>
+                                        <thead><tr><th>Senaryo</th><th>Politika</th><th>Tamamlanan</th><th>Açık</th><th>Ort. (s)</th><th>SS (s)</th><th>P95 (s)</th><th>Karar (ms)</th></tr></thead>
+                                        <tbody>
+                                            {Object.entries(largeV1.descriptive_by_scenario).flatMap(([sc, pols]) =>
+                                                Object.entries(pols).map(([pk, st]) => (
+                                                    <tr key={`${sc}-${pk}`}>
+                                                        <td>{SCENARIO_NAMES[sc] ?? sc}</td>
+                                                        <td><b>{st.policy_code}</b> ({st.policy}{st.interruption_mode === 'simple_repair' ? ' · SR' : ''})</td>
+                                                        <td>{st.completed_orders_total}</td>
+                                                        <td>{st.open_orders_total}</td>
+                                                        <td><b>{fmt(st.mean_completion_s.mean, 2)}</b></td>
+                                                        <td>{fmt(st.mean_completion_s.std, 2)}</td>
+                                                        <td>{fmt(st.p95_completion_s.mean, 2)}</td>
+                                                        <td>{fmt(st.mean_decision_ms.mean, 1)}</td>
+                                                    </tr>
+                                                ))
+                                            )}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </>}
                         </div>
                     )}
                 </div>

@@ -75,8 +75,20 @@ it('maps explicit PACKING item ownership, robots, and carriers directly onto the
     expect(EVENT_NAMES.PLAN_SELECTED).toBeTruthy();
     const carrierPose = mapCarrierToLargeWarehouse(mockState.carriers[0], mockState);
     const stationPos = largePackingPosition(0);
-    expect(carrierPose.position[0]).toBeCloseTo(stationPos[0] - 1.2);
-    expect(carrierPose.position[2]).toBeCloseTo(stationPos[2]);
+    expect(carrierPose.position[0]).toBeCloseTo(stationPos[0] - 1.5);
+    expect(carrierPose.position[2]).toBeCloseTo(stationPos[2] - 0.5);
+    // Verify 4-item order in PACKING gets 4 strictly distinct bench coordinates (zero modulo wrap)
+    const fourPacking = {
+        ...mockState,
+        carriers: [0, 1, 2, 3].map(i => ({
+            ...mockState.carriers[0],
+            id: `C:O1:I${i + 1}`,
+            item_id: `O1:I${i + 1}`,
+            task_id: `T:O1:I${i + 1}`,
+        })),
+    } as unknown as SessionFrame['state'];
+    const packingCoords = new Set(fourPacking.carriers.map(c => mapCarrierToLargeWarehouse(c, fourPacking).position.join(',')));
+    expect(packingCoords.size).toBe(4);
     const robotPose = mapRobotToLargeWarehouse(mockState.robots[0], mockState);
     expect(robotPose.position[0]).toBeGreaterThan(2);
     expect(robotPose.position[0]).toBeLessThan(90);
@@ -85,8 +97,48 @@ it('maps explicit PACKING item ownership, robots, and carriers directly onto the
     const parity = buildSceneParitySnapshot(mockState);
     expect(parity.scene_kind).toBe('large_warehouse_unified');
     expect(parity.mini_scene_removed).toBe(true);
+    expect(parity.warehouse_profile).toBe('benchmark_4zone');
+    expect(parity.coordinate_source).toBe('projected_benchmark_4zone');
     expect(parity.rack_count).toBe(247);
     expect(parity.zone_labels).toEqual(['Zone 1 (Z1)', 'Zone 2 (Z2)', 'Zone 3 (Z3)', 'Zone 4 (Z4)']);
+
+    // Verify large_warehouse_v1 consumes authoritative Python physical coordinates DIRECTLY (zero remapping/modulo)
+    const largeState = {
+        ...mockState,
+        config: { ...mockState.config, warehouse_profile: 'large_warehouse_v1', belt_length_m: 523.7 },
+        robots: [{ id: 'Z4-R1', zone_id: 'Z4', lane: 0, state: 'MOVING_TO_PICK', task_id: 'T:O1:I1', distance_m: 28.0, position: [152.5, 0, 88.5], heading: Math.PI, route_distance_m: 61.5, phase_started_s: 10 }],
+        carriers: [{ id: 'C:O1:I1', item_id: 'O1:I1', order_id: 'O1', zone_id: 'Z4', task_id: 'T:O1:I1', state: 'ON_BELT', position_m: 120.0, world_position: [152.0, 1.18, -4.0], world_yaw: Math.PI, segment_id: 'PERIM-NORTH-02', entered_s: 12.5, arrived_s: null }],
+        packing: [{ id: 'P1', physical_id: 'PACK-01', world_position: [104.0, 0, 104.0], order_id: null, item_ids: [], remaining_s: 0, failed_until_s: null }],
+        consolidation: { reserved_slots: 1, capacity_slots: 20, orders: { O1: 1 }, slot_map: { 'O1:I1': 'SORT-01:S1' } },
+        topology: {
+            profile_id: 'large_warehouse_v1',
+            layout_id: 'waretwin-large-conveyor-v2',
+            layout_sha256: 'abc123',
+            dimensions_m: [180, 120, 14],
+            rack_count: 247,
+            belt_length_m: 523.7,
+            conveyor_segment_count: 24,
+            main_loop_segments: [],
+            zones: {},
+            packing_stations: {},
+            consolidation_stations: [],
+            consolidation_slots_coords: { 'SORT-01:S1': [5.5, 1.12, 104.0] },
+            charging_capacity: 16,
+            charging_stations_total: 16,
+            occupied_charging_bays: 0,
+            charging_bays: {},
+        },
+    } as unknown as SessionFrame['state'];
+    const authRobotPose = mapRobotToLargeWarehouse(largeState.robots[0], largeState);
+    expect(authRobotPose.position).toEqual([152.5, 0, 88.5]);
+    expect(authRobotPose.heading).toBe(Math.PI);
+    const authCarrierPose = mapCarrierToLargeWarehouse(largeState.carriers[0], largeState);
+    expect(authCarrierPose.position).toEqual([152.0, 1.18, -4.0]);
+    expect(authCarrierPose.yaw).toBe(Math.PI);
+    const largeParity = buildSceneParitySnapshot(largeState);
+    expect(largeParity.warehouse_profile).toBe('large_warehouse_v1');
+    expect(largeParity.coordinate_source).toBe('authoritative_python_physical');
+    expect(largeParity.overlapping_physical_resources).toBe(0);
 });
 
 it('exposes consistent B1–P1 policy codes, identifiers, and descriptions matching backend specs', async () => {

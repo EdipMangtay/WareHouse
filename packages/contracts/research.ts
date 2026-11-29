@@ -3,6 +3,21 @@ export type Policy = 'fifo' | 'order_aware' | 'gwo_conveyor' | 'local_search' | 
 export type PolicyCode = 'B1' | 'B2' | 'B3' | 'B4' | 'P1';
 export type InterruptionMode = 'replanning' | 'simple_repair';
 export type PredictorName = 'physical' | 'historical';
+export type WarehouseProfile = 'benchmark_4zone' | 'large_warehouse_v1';
+export interface WarehouseProfileDescriptor {
+    id: WarehouseProfile;
+    name: string;
+    description: string;
+    dimensions_m: [number, number, number] | null;
+    rack_count: number | null;
+    belt_length_m: number;
+    packing_stations_max: number;
+    consolidation_slots_max: number;
+    charging_stations_total: number | null;
+    layout_id: string | null;
+    layout_sha256: string | null;
+    scientific_scope: string;
+}
 export interface PolicyDescriptor {
     id: Policy;
     code: PolicyCode;
@@ -29,6 +44,7 @@ export interface CatalogResponse {
     interruption_mode_details: InterruptionModeDescriptor[];
     predictors?: PredictorName[];
     scenarios: string[];
+    warehouse_profiles?: WarehouseProfileDescriptor[];
 }
 export type ZoneConfig = {
     id: string;
@@ -58,6 +74,8 @@ export interface ResearchConfig {
     reservation_horizon_s?: number;
     battery_tasks?: number;
     charge_s?: number;
+    warehouse_profile?: WarehouseProfile;
+    charging_capacity?: number | null;
 }
 export interface WaitingDurations {
     total_s: number;
@@ -90,6 +108,9 @@ export interface Item {
     order_id: string;
     zone_id: string;
     location: string;
+    rack_id?: string | null;
+    shelf_id?: string | null;
+    shelf_position?: [number, number] | null;
 }
 export interface Task {
     id: string;
@@ -101,6 +122,9 @@ export interface Task {
     started_s: number | null;
     ready_s: number | null;
     completed_s: number | null;
+    rack_id?: string | null;
+    shelf_id?: string | null;
+    route_distance_m?: number | null;
 }
 export interface Robot {
     id: string;
@@ -115,6 +139,10 @@ export interface Robot {
         number,
         number
     ];
+    heading?: number | null;
+    route_distance_m?: number | null;
+    charger_id?: string | null;
+    waiting_for_charger?: boolean;
     estimated_ready_s: number | null;
     failed_until_s: number | null;
     jobs_since_charge: number;
@@ -129,6 +157,11 @@ export interface Carrier {
     position_m: number;
     entered_s: number | null;
     arrived_s: number | null;
+    buffer_slot_idx?: number | null;
+    consolidation_slot_id?: string | null;
+    world_position?: [number, number, number] | null;
+    world_yaw?: number | null;
+    segment_id?: string | null;
 }
 export interface Reservation {
     task_id: string;
@@ -470,9 +503,14 @@ export interface ResearchSnapshot {
         order_id: string;
         item_ids: string[];
         completed_s: number;
+        dock_id?: string | null;
+        world_position?: [number, number, number] | null;
     }[];
     packing: {
         id: string;
+        physical_id?: string | null;
+        world_position?: [number, number, number] | null;
+        access_point?: [number, number] | null;
         order_id: string | null;
         item_ids: string[];
         remaining_s: number;
@@ -480,6 +518,12 @@ export interface ResearchSnapshot {
     }[];
     zones: {
         id: string;
+        layout_zone_id?: string;
+        display_name?: string;
+        bounds?: [number, number, number, number];
+        rack_count?: number;
+        induction_id?: string;
+        mean_route_distance_m?: number;
         queued: number;
         local_claims: number;
         buffer_occupancy: number;
@@ -496,6 +540,7 @@ export interface ResearchSnapshot {
         reserved_slots: number;
         capacity_slots: number;
         orders: Record<string, number>;
+        slot_map?: Record<string, string>;
     };
     reservations: Reservation[];
     schedule?: Record<string, unknown> | null;
@@ -509,6 +554,56 @@ export interface ResearchSnapshot {
     decisions: Decision[];
     metrics: Metrics;
     finished: boolean;
+    topology?: {
+        profile_id: WarehouseProfile;
+        layout_id: string;
+        layout_sha256: string;
+        dimensions_m: [number, number, number];
+        rack_count: number;
+        belt_length_m: number;
+        conveyor_segment_count: number;
+        main_loop_segments: {
+            id: string;
+            role: string;
+            direction: string;
+            length_m: number;
+            start_s: number | null;
+            end_s: number | null;
+        }[];
+        zones: Record<string, {
+            zone_id: string;
+            layout_zone_id: string;
+            display_name: string;
+            bounds: [number, number, number, number];
+            rack_count: number;
+            induction_id: string;
+            induction_access_point: [number, number];
+            merge_point: [number, number, number];
+            belt_entry_m: number;
+            mean_route_distance_m: number;
+            min_route_distance_m: number;
+            max_route_distance_m: number;
+            preferred_charger_id: string;
+        }>;
+        packing_stations: Record<string, {
+            id: string;
+            physical_id: string;
+            center: [number, number, number];
+            access_point: [number, number];
+            rect: [number, number, number, number];
+        }>;
+        consolidation_stations: {
+            id: string;
+            physical_id: string;
+            rect: [number, number, number, number];
+            center: [number, number, number];
+        }[];
+        consolidation_slots_coords: Record<string, [number, number, number]>;
+        charging_capacity: number;
+        charging_stations_total: number;
+        occupied_charging_bays: number;
+        charging_bays: Record<string, string>;
+    } | null;
 }
 export interface SessionFrame {
     type: 'SNAPSHOT';
@@ -563,6 +658,7 @@ export interface StressConfig {
     buffer_slots_per_zone?: number;
     consolidation_slots?: number;
     packing_stations?: number;
+    charging_capacity?: number;
     packing_s?: number;
     belt_speed_mps?: number;
     safe_gap_m?: number;
@@ -570,6 +666,7 @@ export interface StressConfig {
     scheduled_faults?: ScheduledFault[];
 }
 export interface CreateSession {
+    warehouse_profile?: WarehouseProfile;
     scenario: string;
     scenario_seed: number;
     algorithm_seed: number;
@@ -585,6 +682,7 @@ export interface CreateSession {
     stress_config?: StressConfig | null;
 }
 export interface CreateArena {
+    warehouse_profile?: WarehouseProfile;
     scenario: string;
     scenario_seed: number;
     algorithm_seed: number;
@@ -601,6 +699,7 @@ export interface SaveCaseRequest {
     notes?: string;
 }
 export interface BatchExperimentRequest {
+    warehouse_profile?: WarehouseProfile;
     scenario: string;
     policies?: Policy[];
     seeds: number;

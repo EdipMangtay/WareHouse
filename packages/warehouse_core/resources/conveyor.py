@@ -112,6 +112,7 @@ def enter_ready_carriers(engine):
             continue
         release_local_slot(s, task.zone_id, task.id)
         carrier.state, carrier.entered_s, carrier.position_m = "ON_BELT", engine.now, start
+        carrier.buffer_slot_idx = None
         if not engine.evaluation_mode:
             engine._predicted_conveyor_s[carrier.id] = engine.predictor.conveyor_seconds(task.zone_id, c)
         task.status = "IN_TRANSIT"
@@ -148,6 +149,12 @@ def advance_belt(engine):
         if carrier.position_m >= c.belt_length_m - 1e-8:
             carrier.position_m = c.belt_length_m
             carrier.state, carrier.arrived_s = "CONSOLIDATION", engine.now
+            topo = getattr(engine, "topology", None)
+            if topo is not None:
+                slot_id = topo.choose_free_consolidation_slot(set(s.consolidation_slot_map.values()), c.consolidation_slots)
+                assert slot_id is not None, "no free physical consolidation slot available"
+                s.consolidation_slot_map[carrier.item_id] = slot_id
+                carrier.consolidation_slot_id = slot_id
             if not engine.evaluation_mode and carrier.entered_s is not None:
                 pred_conv = engine._predicted_conveyor_s.pop(
                     carrier.id,

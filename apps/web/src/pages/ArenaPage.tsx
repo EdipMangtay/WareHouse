@@ -131,17 +131,19 @@ const ArenaWarehouse2D = memo(function ArenaWarehouse2D({
                         {zoneRobots.map((r, rIdx) => {
                             const maxDist = Math.max(1, z.pick_distance_m);
                             const normDist = Math.min(1, Math.max(0, r.distance_m / maxDist));
-                            const rx = bx + 14 + rIdx * 16;
+                            const count = Math.max(1, zoneRobots.length);
+                            const stepX = count > 1 ? 38 / (count - 1) : 0;
+                            const rx = count === 1 ? bx + 28 : bx + 9 + rIdx * stepX;
                             const ry = 60 - normDist * 20;
                             return (
                                 <g key={r.id}>
                                     <circle
-                                        cx={Math.min(bx + 48, rx)}
+                                        cx={rx}
                                         cy={ry}
-                                        r={5}
+                                        r={count > 3 ? 4.2 : 5}
                                         fill={robotDotColor(r.state)}
                                         stroke="#ffffff"
-                                        strokeWidth={1.2}
+                                        strokeWidth={1.1}
                                     >
                                         <title>{`${r.id}: ${r.state}${r.task_id ? ` (${r.task_id})` : ''}`}</title>
                                     </circle>
@@ -228,23 +230,26 @@ const ArenaWarehouse2D = memo(function ArenaWarehouse2D({
                 {lane.consolidation.active_orders} aktif sip.
             </text>
 
-            {/* Packing Stations */}
+            {/* Packing Stations (supports all 1..5 physical PACK-01..05 stations without truncation) */}
             <g>
                 <text x={272} y={78} fontSize={8.5} fontWeight={700} fill="#0f172a">
                     Paketleme ({lane.packing.length})
                 </text>
-                {lane.packing.slice(0, 4).map((p, idx) => {
-                    const px = 272 + (idx % 2) * 41;
-                    const py = 84 + Math.floor(idx / 2) * 28;
+                {lane.packing.map((p, idx) => {
+                    const cols = lane.packing.length > 4 ? 3 : 2;
+                    const cellW = cols === 3 ? 25 : 38;
+                    const gapX = cols === 3 ? 2.5 : 3;
+                    const px = 272 + (idx % cols) * (cellW + gapX);
+                    const py = 84 + Math.floor(idx / cols) * 28;
                     const fill = p.failed ? '#ffe4e6' : p.order_id ? '#d1fae5' : '#f1f5f9';
                     const stroke = p.failed ? '#e11d48' : p.order_id ? '#047857' : '#cbd5e1';
                     return (
                         <g key={p.id}>
-                            <rect x={px} y={py} width={38} height={24} rx={4} fill={fill} stroke={stroke} strokeWidth={1} />
-                            <text x={px + 19} y={py + 11} fontSize={8} fontWeight={700} textAnchor="middle" fill="#0f172a">
+                            <rect x={px} y={py} width={cellW} height={24} rx={4} fill={fill} stroke={stroke} strokeWidth={1} />
+                            <text x={px + cellW / 2} y={py + 11} fontSize={cols === 3 ? 7 : 8} fontWeight={700} textAnchor="middle" fill="#0f172a">
                                 {p.id}
                             </text>
-                            <text x={px + 19} y={py + 20} fontSize={6.8} textAnchor="middle" fill="#475569">
+                            <text x={px + cellW / 2} y={py + 20} fontSize={cols === 3 ? 6.2 : 6.8} textAnchor="middle" fill="#475569">
                                 {p.failed ? 'ARIZA' : p.order_id ? `${fmt(p.remaining_s, 0)}s` : 'BOŞ'}
                             </text>
                         </g>
@@ -344,6 +349,7 @@ export default function ArenaPage() {
             const preset = STRESS_PRESETS[stressPreset];
             const created = await researchApi.createArena({
                 scenario,
+                warehouse_profile: scenario.startsWith('large_') ? 'large_warehouse_v1' : 'benchmark_4zone',
                 scenario_seed: scenarioSeed,
                 algorithm_seed: algorithmSeed,
                 search_budget: searchBudget,

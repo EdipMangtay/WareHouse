@@ -47,6 +47,9 @@ class Item:
     order_id: str
     zone_id: str
     location: str = "SHELF"
+    rack_id: str | None = None
+    shelf_id: str | None = None
+    shelf_position: tuple[float, float] | None = None
 
 
 @dataclass
@@ -74,6 +77,9 @@ class PickTask:
     started_s: float | None = None
     ready_s: float | None = None
     completed_s: float | None = None
+    rack_id: str | None = None
+    shelf_id: str | None = None
+    route_distance_m: float | None = None
 
 
 @dataclass
@@ -89,6 +95,7 @@ class Robot:
     jobs_since_charge: int = 0
     failed_until_s: float | None = None
     interrupted_state: str | None = None
+    charger_id: str | None = None
 
 
 @dataclass
@@ -102,6 +109,8 @@ class Carrier:
     position_m: float = 0.0
     entered_s: float | None = None
     arrived_s: float | None = None
+    buffer_slot_idx: int | None = None
+    consolidation_slot_id: str | None = None
 
 
 @dataclass
@@ -110,6 +119,8 @@ class CustomerPackage:
     order_id: str
     item_ids: list[str]
     completed_s: float
+    dock_id: str | None = None
+    world_position: tuple[float, float, float] | None = None
 
 
 @dataclass
@@ -119,6 +130,7 @@ class PackingStation:
     item_ids: list[str] = field(default_factory=list)
     remaining_s: float = 0.0
     failed_until_s: float | None = None
+    physical_id: str | None = None
 
 
 @dataclass
@@ -136,6 +148,9 @@ class State:
     # One slot per unit item/carrier, reserved atomically for ALL components until transfer to packing.
     consolidation: dict[str, int] = field(default_factory=dict)
     belt_stopped_until_s: float | None = None
+    # Exclusive physical resource ownership tables used when PhysicalTopology is active (zero modulo aliasing).
+    charging_bays: dict[str, str] = field(default_factory=dict)  # charger_id -> robot_id
+    consolidation_slot_map: dict[str, str] = field(default_factory=dict)  # item_id -> physical slot_id
 
     def clone(self) -> "State":
         """Fast structural copy without generic copy.deepcopy reflection overhead."""
@@ -157,7 +172,7 @@ class State:
                 for k, o in self.orders.items()
             },
             items={
-                k: Item(i.id, i.sku, i.order_id, i.zone_id, i.location)
+                k: Item(i.id, i.sku, i.order_id, i.zone_id, i.location, i.rack_id, i.shelf_id, i.shelf_position)
                 for k, i in self.items.items()
             },
             tasks={
@@ -171,6 +186,9 @@ class State:
                     t.started_s,
                     t.ready_s,
                     t.completed_s,
+                    t.rack_id,
+                    t.shelf_id,
+                    t.route_distance_m,
                 )
                 for k, t in self.tasks.items()
             },
@@ -187,6 +205,7 @@ class State:
                     r.jobs_since_charge,
                     r.failed_until_s,
                     r.interrupted_state,
+                    r.charger_id,
                 )
                 for k, r in self.robots.items()
             },
@@ -201,11 +220,13 @@ class State:
                     p.position_m,
                     p.entered_s,
                     p.arrived_s,
+                    p.buffer_slot_idx,
+                    p.consolidation_slot_id,
                 )
                 for k, p in self.carriers.items()
             },
             packages={
-                k: CustomerPackage(pkg.id, pkg.order_id, list(pkg.item_ids), pkg.completed_s)
+                k: CustomerPackage(pkg.id, pkg.order_id, list(pkg.item_ids), pkg.completed_s, pkg.dock_id, pkg.world_position)
                 for k, pkg in self.packages.items()
             },
             packing={
@@ -215,10 +236,13 @@ class State:
                     list(st.item_ids),
                     st.remaining_s,
                     st.failed_until_s,
+                    st.physical_id,
                 )
                 for k, st in self.packing.items()
             },
             local_buffers={z: list(tids) for z, tids in self.local_buffers.items()},
             consolidation=dict(self.consolidation),
             belt_stopped_until_s=self.belt_stopped_until_s,
+            charging_bays=dict(self.charging_bays),
+            consolidation_slot_map=dict(self.consolidation_slot_map),
         )

@@ -188,6 +188,12 @@ export const AgentOrchestrationPanel = memo(function AgentOrchestrationPanel({
                                 <span>Tampon: <b>{z.actual_buffer_occupancy}</b> hazır / <b>{z.reserved_buffer_capacity}</b> ayr. / {z.local_buffer_capacity}</span>
                                 <span>İş yükü: <b>{z.local_workload}</b> ({z.active_tasks.length} aktif · {z.queued_tasks.length} kuyruk)</span>
                                 <span>Merge: {merge?.clear_now ? '✓ Açık' : '⚠ Dolu/Durdu'} ({merge?.upcoming_reservations ?? 0} rez.)</span>
+                                {typeof z.local_constraints.rack_count === 'number' && (
+                                    <span>
+                                        Fiziksel: <b>{String(z.local_constraints.rack_count)} raf</b> · {String(z.local_constraints.induction_id ?? '')} · Şarj yuvası{' '}
+                                        <b>{String(z.local_constraints.available_charging_bays ?? '—')}/{String(z.local_constraints.total_charging_bays ?? '—')}</b>
+                                    </span>
+                                )}
                             </div>
 
                             {/* Local Robots with REAL physical battery abstraction (jobs_since_charge / limit) */}

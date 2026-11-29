@@ -57,8 +57,10 @@ export const StressControlPanel = memo(function StressControlPanel({
             preparation_cv: prepCv,
             scheduled_faults: scheduledFaults.length ? scheduledFaults : undefined,
         };
+        const isLargeV1 = state.topology?.profile_id === 'large_warehouse_v1' || state.config.warehouse_profile === 'large_warehouse_v1';
         const ok = await session.create({
             scenario: state.scenario,
+            warehouse_profile: isLargeV1 ? 'large_warehouse_v1' : 'benchmark_4zone',
             scenario_seed: state.scenario_seed,
             algorithm_seed: state.algorithm_seed,
             policy: state.policy,
@@ -66,7 +68,11 @@ export const StressControlPanel = memo(function StressControlPanel({
             predictor: state.predictor ?? 'historical',
             search_budget: state.search_budget ?? 12,
             population_size: state.population_size ?? 4,
-            stress_config,
+            stress_config: {
+                ...stress_config,
+                consolidation_slots: isLargeV1 ? Math.min(120, consolidationSlots) : Math.min(48, consolidationSlots),
+                packing_stations: isLargeV1 ? Math.min(5, packingStations) : packingStations,
+            },
         });
         if (ok) onStressApplied?.();
     }
@@ -124,7 +130,7 @@ export const StressControlPanel = memo(function StressControlPanel({
                     <h3>A. Fiziksel & Talep Yapılandırması <small>Güvenli fiziksel değişim için yeni oturum başlatır</small></h3>
                     <div className="lab-stress-form">
                         <label>Sipariş Hacmi ({orderCount})
-                            <input type="number" min={1} max={200} value={orderCount} onChange={e => setOrderCount(Math.max(1, Number(e.target.value) || 12))}/>
+                            <input type="number" min={1} max={300} value={orderCount} onChange={e => setOrderCount(Math.max(1, Math.min(300, Number(e.target.value) || 12)))}/>
                         </label>
                         <label>Geliş Aralığı (s) · {fmt(arrivalRatePerMin, 1)} sip/dk
                             <input type="number" min={0.5} max={120} step={0.5} value={arrivalInterval} onChange={e => setArrivalInterval(Math.max(0.5, Number(e.target.value) || 3))}/>
@@ -135,14 +141,14 @@ export const StressControlPanel = memo(function StressControlPanel({
                         <label>Hazırlama Belirsizliği CV ({prepCv.toFixed(2)})
                             <input type="range" min={0} max={0.8} step={0.05} value={prepCv} onChange={e => setPrepCv(Number(e.target.value))}/>
                         </label>
-                        <label>Bölge Başına Robot
-                            <input type="number" min={1} max={6} value={robotsPerZone} onChange={e => setRobotsPerZone(Math.max(1, Math.min(6, Number(e.target.value) || 2)))}/>
+                        <label>Bölge Başına Robot ({robotsPerZone * state.config.zones.length} toplam)
+                            <input type="number" min={1} max={16} value={robotsPerZone} onChange={e => setRobotsPerZone(Math.max(1, Math.min(16, Number(e.target.value) || 4)))}/>
                         </label>
                         <label>Yerel Tampon Yuvası / Bölge
                             <input type="number" min={1} max={16} value={bufferPerZone} onChange={e => setBufferPerZone(Math.max(1, Math.min(16, Number(e.target.value) || 4)))}/>
                         </label>
                         <label>Birleştirme Kapasitesi
-                            <input type="number" min={4} max={48} value={consolidationSlots} onChange={e => setConsolidationSlots(Math.max(4, Math.min(48, Number(e.target.value) || 12)))}/>
+                            <input type="number" min={4} max={120} value={consolidationSlots} onChange={e => setConsolidationSlots(Math.max(4, Math.min(120, Number(e.target.value) || 20)))}/>
                         </label>
                         <label>Paketleme İstasyonu
                             <input type="number" min={1} max={8} value={packingStations} onChange={e => setPackingStations(Math.max(1, Math.min(8, Number(e.target.value) || 2)))}/>
@@ -151,7 +157,7 @@ export const StressControlPanel = memo(function StressControlPanel({
                             <input type="number" min={1} max={60} step={0.5} value={packingS} onChange={e => setPackingS(Math.max(1, Number(e.target.value) || 6))}/>
                         </label>
                         <label>Konveyör Hızı (m/s)
-                            <input type="number" min={0.5} max={2.0} step={0.1} value={beltSpeed} onChange={e => setBeltSpeed(Math.max(0.5, Math.min(2.0, Number(e.target.value) || 1.0)))}/>
+                            <input type="number" min={0.5} max={2.4} step={0.1} value={beltSpeed} onChange={e => setBeltSpeed(Math.max(0.5, Math.min(2.4, Number(e.target.value) || 2.0)))}/>
                         </label>
                         <label>Güvenli Takip Boşluğu (m)
                             <input type="number" min={0.2} max={3.0} step={0.1} value={safeGap} onChange={e => setSafeGap(Math.max(0.2, Math.min(3.0, Number(e.target.value) || 0.8)))}/>
@@ -213,7 +219,7 @@ export const StressControlPanel = memo(function StressControlPanel({
                     <h3>B. Aktif Oturumda Canlı Enjeksiyon <small>Fiziksel geometriyi değiştirmeden anlık yük & arıza uygular</small></h3>
                     <div className="wt-tool-row" style={{ marginBottom: 10 }}>
                         <label>Sipariş Adedi
-                            <input type="number" min={1} max={10} style={{ width: 64 }} value={burstCount} onChange={e => setBurstCount(Math.max(1, Math.min(10, Number(e.target.value) || 1)))}/>
+                            <input type="number" min={1} max={30} style={{ width: 64 }} value={burstCount} onChange={e => setBurstCount(Math.max(1, Math.min(30, Number(e.target.value) || 1)))}/>
                         </label>
                         {state.config.zones.map(z => (
                             <label key={z.id}>

@@ -1,14 +1,17 @@
 /**
  * Authoritative Research-to-Large-Warehouse Adapter.
  *
- * Maps every operational entity of the authoritative Python `ResearchSnapshot`
- * (Z1..Z4, robots, carriers, timed reservations, consolidation, packing stations,
- * charging bays, and completed packages) directly onto the REAL full-scale
- * 180 x 120 m industrial warehouse layout (`active_layout.json`, 247 racks,
- * 24 perimeter & induction/exit conveyors, 5 sorting benches, 5 packing benches,
- * 16 charging stations, and 4 dock doors).
- *
- * Zero miniature diorama geometry. Zero legacy operational simulation state.
+ * Dual-mode scientific provenance:
+ * 1. `large_warehouse_v1` (Authoritative Physical Mode — ZERO remapping / ZERO modulo):
+ *    Consumes TRUE 180 x 120 m physical coordinates, headings, 247-rack shelf coordinates,
+ *    directed 523.7 m perimeter conveyor coordinates & segment IDs, exclusive SORT-01..05
+ *    consolidation slots, exclusive PACK-01..05 packing stations, exclusive OUTBOUND-1/2
+ *    dispatch slots, and exclusive CHG-01..12 / CHG-ZA..ZD charging bay ownership
+ *    directly from the Python `ResearchSnapshot`.
+ * 2. `benchmark_4zone` (Frozen v1.0.0 Historical Benchmark Compatibility Mode):
+ *    Projects the preserved 48 m / 6 m abstract benchmark cleanly onto the unified
+ *    180 x 120 m facility while tagging `coordinate_source = 'projected_benchmark_4zone'`
+ *    so historical 2,700-run results are never conflated with `large_warehouse_v1`.
  */
 import type { Carrier, ResearchSnapshot, Robot } from '../../../../../../packages/contracts/research';
 import { layout } from '../../../state/store';
@@ -25,13 +28,13 @@ export interface LargeZoneBinding {
     color: string;
     bounds: { x0: number; x1: number; z0: number; z1: number; cx: number; cz: number; width: number; depth: number };
     inductionId: string;
-    inductionPoint: [number, number]; // Access point inside wall
-    mergeWorldPoint: Point3; // Exact exterior merge onto perimeter belt
+    inductionPoint: [number, number];
+    mergeWorldPoint: Point3;
     side: 'west' | 'east';
     openAislesZ: number[];
-    aisleStartX: number; // near induction wall (distance_m = 0)
-    aislePickX: number; // deep in rack aisle (distance_m = pick_distance_m)
-    beltPolyline: [number, number][]; // Real exterior conveyor polyline to south packing/consolidation manifold
+    aisleStartX: number;
+    aislePickX: number;
+    beltPolyline: [number, number][];
 }
 
 export interface ResearchHeatmapCell {
@@ -48,9 +51,13 @@ export interface ResearchHeatmapCell {
 export interface SceneParitySnapshot {
     scene_kind: 'large_warehouse_unified';
     mini_scene_removed: true;
+    warehouse_profile: 'large_warehouse_v1' | 'benchmark_4zone';
+    coordinate_source: 'authoritative_python_physical' | 'projected_benchmark_4zone';
     layout_id: string;
+    layout_sha256: string | null;
     layout_dimensions_m: [number, number, number];
     rack_count: number;
+    belt_length_m: number;
     zone_labels: string[];
     time_s: number;
     tick: number;
@@ -65,6 +72,9 @@ export interface SceneParitySnapshot {
     active_carrier_ids: string[];
     consolidation_reserved: number;
     consolidation_capacity: number;
+    consolidation_slot_map: Record<string, string>;
+    charging_bays: Record<string, string>;
+    overlapping_physical_resources: number;
     packing_orders: Record<string, string | null>;
     completed_orders: number;
     open_orders: number;
@@ -74,6 +84,10 @@ export const LARGE_SITE = sceneBounds(layout);
 export const LARGE_WIDTH = layout.size.width;
 export const LARGE_DEPTH = layout.size.depth;
 export const LARGE_HEIGHT = layout.size.height;
+
+export function isAuthoritativeLargePhysics(state: ResearchSnapshot): boolean {
+    return state.topology?.profile_id === 'large_warehouse_v1' || state.config.warehouse_profile === 'large_warehouse_v1';
+}
 
 function zoneBoundsFromLayout(layoutZoneId: string, fallback: [number, number, number, number]) {
     const found = layout.zones.find(z => z.id === layoutZoneId);
@@ -132,9 +146,9 @@ export const LARGE_ZONE_BINDINGS: readonly LargeZoneBinding[] = [
         beltPolyline: [
             [180.8, 20.5],
             [184, 20.5],
-            [184, 92.5],
-            [184, 124],
-            [168, 124],
+            [184, -4],
+            [-4, -4],
+            [-4, 124],
             [104, 124],
             [104, 120.8],
         ],
@@ -178,8 +192,9 @@ export const LARGE_ZONE_BINDINGS: readonly LargeZoneBinding[] = [
         beltPolyline: [
             [180.8, 92.5],
             [184, 92.5],
-            [184, 124],
-            [168, 124],
+            [184, -4],
+            [-4, -4],
+            [-4, 124],
             [104, 124],
             [104, 120.8],
         ],
@@ -226,48 +241,75 @@ const PACKING_STATIONS = layout.stations.filter(s => s.kind === 'PACKING');
 const OUTBOUND_DOCKS = layout.docks.filter(d => d.kind === 'OUTBOUND');
 const CHARGING_BAYS = layout.charging_stations;
 
-/** Real large-warehouse position for packing station P1..Pk (mapped onto PACK-01..PACK-05). */
-export function largePackingPosition(index: number): Point3 {
-    const st = PACKING_STATIONS[index % Math.max(1, PACKING_STATIONS.length)];
-    if (!st) return [104 + index * 16, 0, 104];
-    const [x0, z0, x1, z1] = st.rect;
-    return [(x0 + x1) / 2, 0, (z0 + z1) / 2];
+/** Real large-warehouse position for packing station P1..P5 (authoritative Python coordinates when available). */
+export function largePackingPosition(index: number, state?: ResearchSnapshot): Point3 {
+    const p = state?.packing[index];
+    if (p?.world_position) return p.world_position;
+    const st = PACKING_STATIONS[index];
+    if (st) {
+        const [x0, z0, x1, z1] = st.rect;
+        return [(x0 + x1) / 2, 0, (z0 + z1) / 2];
+    }
+    return [104 + index * 16, 0, 104];
 }
 
-/** Real large-warehouse position for consolidation slot index (mapped onto SORT-01..SORT-05 benches). */
-export function largeConsolidationSlot(index: number): Point3 {
-    const st = SORTING_STATIONS[Math.floor(index / 4) % Math.max(1, SORTING_STATIONS.length)];
-    if (!st) return [10 + (index % 12) * 2.5, 1.08, 104];
+/** Real large-warehouse consolidation slot coordinates (authoritative SORT-01..05 slot map when available). */
+export function largeConsolidationSlot(index: number, state?: ResearchSnapshot): Point3 {
+    const slotCoords = state?.topology?.consolidation_slots_coords;
+    if (slotCoords) {
+        const keys = Object.keys(slotCoords);
+        if (index < keys.length) return slotCoords[keys[index]];
+    }
+    const benchIdx = Math.floor(index / 4);
+    const st = SORTING_STATIONS[benchIdx];
+    if (!st) return [10 + index * 2.5, 1.12, 104];
     const [x0, z0, x1, z1] = st.rect;
     const local = index % 4;
-    const sx = x0 + 1.6 + local * ((x1 - x0 - 3.2) / 3);
+    const sx = x0 + 1.5 + local * ((x1 - x0 - 3.0) / 3);
     const sz = (z0 + z1) / 2;
     return [sx, 1.12, sz];
 }
 
-/** Real large-warehouse position for completed package in Outbound Dispatch (OUTBOUND-1 / OUTBOUND-2). */
-export function largeDispatchSlot(index: number): Point3 {
+/** Real large-warehouse outbound dispatch coordinates (authoritative Python coordinates when available). */
+export function largeDispatchSlot(index: number, state?: ResearchSnapshot): Point3 {
+    const pkg = state?.packages[index];
+    if (pkg?.world_position) return pkg.world_position;
     const dock = OUTBOUND_DOCKS[index % Math.max(1, OUTBOUND_DOCKS.length)];
     const [x0, z0, x1, z1] = dock ? dock.rect : [100, 2, 172, 12];
     const local = Math.floor(index / Math.max(1, OUTBOUND_DOCKS.length));
     const cols = 4;
-    const sx = x0 + 1.2 + (local % cols) * ((x1 - x0 - 2.4) / Math.max(1, cols - 1));
-    const sz = z0 + 1.5 + Math.floor(local / cols) * 1.4;
-    return [sx, 0.58, Math.min(z1 - 0.8, sz)];
+    const rows = 3;
+    const layer = Math.floor(local / (cols * rows));
+    const slotInLayer = local % (cols * rows);
+    const sx = x0 + 1.1 + (slotInLayer % cols) * ((x1 - x0 - 2.2) / Math.max(1, cols - 1));
+    const sz = z0 + 1.2 + Math.floor(slotInLayer / cols) * ((z1 - z0 - 2.4) / Math.max(1, rows - 1));
+    return [sx, 0.58 + layer * 0.92, Math.min(z1 - 0.8, sz)];
 }
 
-/** Map an authoritative Python research robot 1-to-1 onto a collision-free aisle or charging bay of the 180x120m warehouse. */
+/**
+ * Authoritative robot pose on the 180x120m warehouse:
+ * - In `large_warehouse_v1`: consumes `robot.position` & `robot.heading` DIRECTLY from Python (zero remapping/modulo).
+ * - In `benchmark_4zone`: projects abstract lane progress onto collision-free aisles without modulo collision.
+ */
 export function mapRobotToLargeWarehouse(
     robot: Robot,
     state: ResearchSnapshot,
 ): { position: Point3; heading: number } {
+    if (isAuthoritativeLargePhysics(state)) {
+        return {
+            position: [robot.position[0], robot.position[1], robot.position[2]],
+            heading: robot.heading ?? 0,
+        };
+    }
+
+    // Frozen benchmark_4zone projection compatibility mode
     const zoneCfg = state.config.zones.find(z => z.id === robot.zone_id);
     const zoneIdx = Math.max(0, state.config.zones.findIndex(z => z.id === robot.zone_id));
     const binding = getZoneBinding(robot.zone_id, zoneIdx);
 
     if (robot.state === 'CHARGING') {
         const allRobotsIdx = Math.max(0, state.robots.findIndex(r => r.id === robot.id));
-        const bay = CHARGING_BAYS[allRobotsIdx % Math.max(1, CHARGING_BAYS.length)];
+        const bay = CHARGING_BAYS[Math.min(allRobotsIdx, CHARGING_BAYS.length - 1)];
         if (bay) {
             return { position: [bay.access_point[0], 0, bay.access_point[1]], heading: Math.PI / 2 };
         }
@@ -275,11 +317,10 @@ export function mapRobotToLargeWarehouse(
 
     const pickDist = Math.max(0.5, zoneCfg?.pick_distance_m ?? 6.0);
     const progress = Math.max(0, Math.min(1, robot.distance_m / pickDist));
-    const laneIdx = robot.lane % binding.openAislesZ.length;
+    const laneIdx = Math.min(robot.lane, binding.openAislesZ.length - 1);
     const aisleZ = binding.openAislesZ[laneIdx];
     const x = binding.aisleStartX + (binding.aislePickX - binding.aisleStartX) * progress;
 
-    // Orient humanoid robot along aisle travel direction (+X or -X)
     const movingIntoRacks = robot.state === 'MOVING_TO_PICK' || robot.state === 'PICKING';
     const goingEast = binding.side === 'west' ? movingIntoRacks : !movingIntoRacks;
     const heading = goingEast ? 0 : Math.PI;
@@ -287,11 +328,23 @@ export function mapRobotToLargeWarehouse(
     return { position: [x, 0, aisleZ], heading };
 }
 
-/** Map an authoritative Python research carrier 1-to-1 onto the real 180x120m induction chute, exterior perimeter belt, sorting bench, or packing workbench. */
+/**
+ * Authoritative carrier pose on the 180x120m warehouse:
+ * - In `large_warehouse_v1`: consumes `carrier.world_position` & `carrier.world_yaw` DIRECTLY from Python.
+ * - In `benchmark_4zone`: projects 48m belt & buffer/consolidation/packing coordinates cleanly.
+ */
 export function mapCarrierToLargeWarehouse(
     carrier: Carrier,
     state: ResearchSnapshot,
 ): { position: Point3; yaw: number } {
+    if (isAuthoritativeLargePhysics(state) && carrier.world_position) {
+        return {
+            position: [carrier.world_position[0], carrier.world_position[1], carrier.world_position[2]],
+            yaw: carrier.world_yaw ?? 0,
+        };
+    }
+
+    // Frozen benchmark_4zone projection compatibility mode
     const zoneCfg = state.config.zones.find(z => z.id === carrier.zone_id);
     const zoneIdx = Math.max(0, state.config.zones.findIndex(z => z.id === carrier.zone_id));
     const binding = getZoneBinding(carrier.zone_id, zoneIdx);
@@ -316,23 +369,24 @@ export function mapCarrierToLargeWarehouse(
 
     if (carrier.state === 'PACKING') {
         const stIdx = Math.max(0, state.packing.findIndex(p => p.order_id === carrier.order_id));
-        const [px, , pz] = largePackingPosition(stIdx);
+        const [px, , pz] = largePackingPosition(stIdx, state);
         const siblings = state.carriers.filter(c => c.order_id === carrier.order_id && c.state === 'PACKING');
         const idx = Math.max(0, siblings.findIndex(c => c.id === carrier.id));
-        return { position: [px - 1.2 + (idx % 3) * 1.2, 1.32, pz], yaw: 0 };
+        const col = idx % 4;
+        const row = Math.floor(idx / 4);
+        return { position: [px - 1.5 + col * 1.0, 1.32, pz - 0.5 + row * 1.0], yaw: 0 };
     }
 
     if (carrier.state === 'CONSUMED') {
-        const pkgIdx = Math.max(0, state.packages.slice(-24).findIndex(p => p.order_id === carrier.order_id));
-        return { position: largeDispatchSlot(pkgIdx), yaw: 0 };
+        const pkgIdx = Math.max(0, state.packages.findIndex(p => p.order_id === carrier.order_id));
+        return { position: largeDispatchSlot(pkgIdx, state), yaw: 0 };
     }
 
-    // CONSOLIDATION -> mapped onto real SORT-01..SORT-05 benches
     const ordered = Object.keys(state.consolidation.orders).flatMap(
         id => state.orders.find(o => o.id === id)?.item_ids ?? [],
     );
     const slotIdx = Math.max(0, ordered.indexOf(carrier.item_id));
-    return { position: largeConsolidationSlot(slotIdx), yaw: 0 };
+    return { position: largeConsolidationSlot(slotIdx, state), yaw: 0 };
 }
 
 /** Resolve focus point in real 180x120m coordinates for any selectable research entity. */
@@ -356,16 +410,15 @@ export function largeFocusPoint(selection: Selection | null, state: ResearchSnap
     if (kind === 'consolidation') return [44, 0, 104];
     if (kind === 'packing') {
         const idx = Math.max(0, state.packing.findIndex(p => p.id === id));
-        return largePackingPosition(idx);
+        return largePackingPosition(idx, state);
     }
     if (kind === 'dispatch') return [136, 0, 8];
-    // Order focus: centroid of active items/robots/carriers belonging to that order
     const ord = state.orders.find(o => o.id === id);
     if (ord?.status === 'COMPLETED') {
-        return largeDispatchSlot(Math.max(0, state.packages.slice(-24).findIndex(p => p.order_id === id)));
+        return largeDispatchSlot(Math.max(0, state.packages.findIndex(p => p.order_id === id)), state);
     }
     const stIdx = state.packing.findIndex(p => p.order_id === id);
-    if (stIdx >= 0) return largePackingPosition(stIdx);
+    if (stIdx >= 0) return largePackingPosition(stIdx, state);
     const pts: Point3[] = [];
     for (const item of state.items) {
         if (item.order_id !== id) continue;
@@ -377,6 +430,10 @@ export function largeFocusPoint(selection: Selection | null, state: ResearchSnap
         const car = state.carriers.find(c => c.item_id === item.id);
         if (car) {
             pts.push(mapCarrierToLargeWarehouse(car, state).position);
+            continue;
+        }
+        if (item.shelf_position) {
+            pts.push([item.shelf_position[0], 0, item.shelf_position[1]]);
             continue;
         }
         const b = getZoneBinding(item.zone_id);
@@ -446,9 +503,10 @@ export function buildLargeResearchHeatmap(state: ResearchSnapshot): ResearchHeat
     return cells;
 }
 
-/** Exposes exact rendered backend identities & large-warehouse coordinates for E2E parity verification. */
+/** Exposes exact rendered backend identities & physical coordinates for E2E parity verification. */
 export function buildSceneParitySnapshot(state: ResearchSnapshot): SceneParitySnapshot {
     const latestDec = state.decisions[state.decisions.length - 1];
+    const largeAuth = isAuthoritativeLargePhysics(state);
     const robot_positions: Record<string, [number, number, number]> = {};
     const robot_world_positions: Record<string, [number, number, number]> = {};
     const robot_states: Record<string, string> = {};
@@ -467,12 +525,27 @@ export function buildSceneParitySnapshot(state: ResearchSnapshot): SceneParitySn
         null;
     const plan_version = typeof rawPlanVersion === 'number' ? rawPlanVersion : null;
 
+    // Count any physical coordinate overlap across exclusive charging bays, consolidation slots, or packing stations
+    let overlaps = 0;
+    const chargingBays = state.topology?.charging_bays ?? {};
+    const chargerRobots = Object.values(chargingBays);
+    if (new Set(chargerRobots).size !== chargerRobots.length) overlaps += 1;
+    const slotMap = state.consolidation.slot_map ?? {};
+    const slotIds = Object.values(slotMap);
+    if (new Set(slotIds).size !== slotIds.length) overlaps += 1;
+    const packCoords = state.packing.map(p => (p.world_position ? p.world_position.join(',') : p.id));
+    if (new Set(packCoords).size !== packCoords.length) overlaps += 1;
+
     return {
         scene_kind: 'large_warehouse_unified',
         mini_scene_removed: true,
-        layout_id: layout.id,
-        layout_dimensions_m: [LARGE_WIDTH, LARGE_DEPTH, LARGE_HEIGHT],
-        rack_count: layout.racks.length,
+        warehouse_profile: largeAuth ? 'large_warehouse_v1' : 'benchmark_4zone',
+        coordinate_source: largeAuth ? 'authoritative_python_physical' : 'projected_benchmark_4zone',
+        layout_id: state.topology?.layout_id ?? layout.id,
+        layout_sha256: state.topology?.layout_sha256 ?? null,
+        layout_dimensions_m: state.topology?.dimensions_m ?? [LARGE_WIDTH, LARGE_DEPTH, LARGE_HEIGHT],
+        rack_count: state.topology?.rack_count ?? layout.racks.length,
+        belt_length_m: state.config.belt_length_m,
         zone_labels: state.config.zones.map((z, i) => `${getZoneBinding(z.id, i).displayName} (${z.id})`),
         time_s: state.time_s,
         tick: state.tick,
@@ -487,6 +560,9 @@ export function buildSceneParitySnapshot(state: ResearchSnapshot): SceneParitySn
         active_carrier_ids: state.carriers.filter(c => c.state !== 'CONSUMED').map(c => c.id),
         consolidation_reserved: state.consolidation.reserved_slots,
         consolidation_capacity: state.consolidation.capacity_slots,
+        consolidation_slot_map: slotMap,
+        charging_bays: chargingBays,
+        overlapping_physical_resources: overlaps,
         packing_orders,
         completed_orders: state.metrics.completed_orders,
         open_orders: state.metrics.open_orders,

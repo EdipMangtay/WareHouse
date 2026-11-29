@@ -1,11 +1,12 @@
 from dataclasses import asdict
 from warehouse_core.domain.models import is_item_arrived
 from warehouse_core.policies import get_policy_spec
-from warehouse_core.resources.robots import ready_estimate
+from warehouse_core.resources.robots import is_battery_suitable, ready_estimate, task_pick_distance
 
 
 def snapshot(engine):
     s, c, now = engine.state, engine.config, engine.now
+    topo = getattr(engine, "topology", None)
     policy_spec = get_policy_spec(engine.policy)
     sched_orders = engine.schedule.orders if engine.schedule is not None else {}
     orders = []
@@ -72,11 +73,116 @@ def snapshot(engine):
     for r in s.robots.values():
         value = asdict(r)
         value.pop("remaining_s")  # Realized future pick duration is intentionally private.
-        value["position"] = [engine.zones[r.zone_id].entry_m + r.lane * 1.5, 0, -3 - r.distance_m]
-        value["estimated_ready_s"] = ready_estimate(engine, s.tasks[r.task_id]) if r.task_id else None
+        active_task = s.tasks.get(r.task_id) if r.task_id else None
+        if topo is not None:
+            eff_state = r.interrupted_state if r.state == "FAILED" else r.state
+            wpos, heading = topo.sample_robot_world(
+                r.zone_id,
+                r.lane,
+                eff_state or r.state,
+                r.distance_m,
+                shelf_id=active_task.shelf_id if active_task else None,
+                charger_id=r.charger_id,
+            )
+            value["position"] = [wpos[0], wpos[1], wpos[2]]
+            value["heading"] = heading
+            value["route_distance_m"] = task_pick_distance(engine, active_task, r.zone_id)
+        else:
+            value["position"] = [engine.zones[r.zone_id].entry_m + r.lane * 1.5, 0, -3 - r.distance_m]
+            value["heading"] = None
+            value["route_distance_m"] = engine.zones[r.zone_id].pick_distance_m
+        value["waiting_for_charger"] = r.state == "IDLE" and not is_battery_suitable(r, c)
+        value["estimated_ready_s"] = ready_estimate(engine, active_task) if active_task else None
         robots.append(value)
 
-    return dict(
+    carriers = []
+    for car in s.carriers.values():
+        value = asdict(car)
+        if topo is not None:
+            if car.state == "LOCAL_BUFFER":
+                slot_idx = car.buffer_slot_idx if car.buffer_slot_idx is not None else 0
+                wpos = topo.sample_local_buffer_world(car.zone_id, slot_idx)
+                value["world_position"] = [wpos[0], wpos[1], wpos[2]]
+                value["world_yaw"] = 0.0
+                value["segment_id"] = topo.zones[car.zone_id].induction_id
+            elif car.state == "ON_BELT":
+                wpos, yaw, seg_id = topo.sample_belt_world(car.position_m)
+                value["world_position"] = [wpos[0], wpos[1], wpos[2]]
+                value["world_yaw"] = yaw
+                value["segment_id"] = seg_id
+            elif car.state == "CONSOLIDATION":
+                slot_id = car.consolidation_slot_id or s.consolidation_slot_map.get(car.item_id)
+                wpos = topo.consolidation_slots[slot_id] if (slot_id and slot_id in topo.consolidation_slots) else (44.0, 1.12, 104.0)
+                value["world_position"] = [wpos[0], wpos[1], wpos[2]]
+                value["world_yaw"] = 0.0
+                value["segment_id"] = slot_id.split(":", 1)[0] if slot_id else "SORT-01"
+            elif car.state == "PACKING":
+                st = next((p for p in s.packing.values() if p.order_id == car.order_id), None)
+                st_topo = topo.packing_stations.get(st.id) if st else None
+                siblings = [x.id for x in s.carriers.values() if x.order_id == car.order_id and x.state == "PACKING"]
+                s_idx = siblings.index(car.id) if car.id in siblings else 0
+                if st_topo:
+                    col = s_idx % 4
+                    row = s_idx // 4
+                    value["world_position"] = [
+                        round(st_topo.center[0] - 1.5 + col * 1.0, 4),
+                        1.32,
+                        round(st_topo.center[2] - 0.5 + row * 1.0, 4),
+                    ]
+                    value["segment_id"] = st_topo.physical_id
+                else:
+                    value["world_position"] = [104.0, 1.32, 104.0]
+                    value["segment_id"] = "PACK-01"
+                value["world_yaw"] = 0.0
+            else:  # CONSUMED
+                pkg = s.packages.get(f"PKG:{car.order_id}")
+                if pkg and pkg.world_position:
+                    value["world_position"] = list(pkg.world_position)
+                    value["segment_id"] = pkg.dock_id
+                else:
+                    value["world_position"] = None
+                    value["segment_id"] = None
+                value["world_yaw"] = 0.0
+        carriers.append(value)
+
+    packing_list = []
+    for p in s.packing.values():
+        value = asdict(p)
+        if topo is not None and p.id in topo.packing_stations:
+            st_topo = topo.packing_stations[p.id]
+            value["physical_id"] = st_topo.physical_id
+            value["world_position"] = list(st_topo.center)
+            value["access_point"] = list(st_topo.access_point)
+        packing_list.append(value)
+
+    packages_list = []
+    for pkg in s.packages.values():
+        value = asdict(pkg)
+        if value.get("world_position") is not None:
+            value["world_position"] = list(value["world_position"])
+        packages_list.append(value)
+
+    items_list = []
+    for it in s.items.values():
+        value = asdict(it)
+        if value.get("shelf_position") is not None:
+            value["shelf_position"] = list(value["shelf_position"])
+        items_list.append(value)
+
+    zones_list = []
+    for a in engine.agents:
+        zd = a.observe(engine)
+        if topo is not None and a.zone_id in topo.zones:
+            tz = topo.zones[a.zone_id]
+            zd["layout_zone_id"] = tz.layout_zone_id
+            zd["display_name"] = tz.display_name
+            zd["bounds"] = list(tz.bounds)
+            zd["rack_count"] = tz.rack_count
+            zd["induction_id"] = tz.induction_id
+            zd["mean_route_distance_m"] = tz.mean_route_distance_m
+        zones_list.append(zd)
+
+    out = dict(
         schema_version="2.0",
         tick=s.tick,
         time_s=now,
@@ -93,18 +199,19 @@ def snapshot(engine):
         algorithm_seed=engine.algorithm_seed,
         config=c.to_dict(),
         orders=orders,
-        items=[asdict(v) for v in s.items.values()],
+        items=items_list,
         tasks=[asdict(v) for v in s.tasks.values()],
         robots=robots,
-        carriers=[asdict(v) for v in s.carriers.values()],
-        packages=[asdict(v) for v in s.packages.values()],
-        packing=[asdict(v) for v in s.packing.values()],
-        zones=[a.observe(engine) for a in engine.agents],
+        carriers=carriers,
+        packages=packages_list,
+        packing=packing_list,
+        zones=zones_list,
         belt=dict(stopped=s.belt_stopped_until_s is not None, restore_at_s=s.belt_stopped_until_s),
         consolidation=dict(
             reserved_slots=sum(s.consolidation.values()),
             capacity_slots=c.consolidation_slots,
             orders=dict(s.consolidation),
+            slot_map=dict(s.consolidation_slot_map) if topo is not None else {},
         ),
         reservations=engine.book.dump(),
         schedule=engine.schedule.to_summary_dict() if engine.schedule is not None else None,
@@ -115,3 +222,11 @@ def snapshot(engine):
         metrics=engine.current_metrics(),
         finished=engine.finished,
     )
+    if topo is not None:
+        out["topology"] = topo.to_summary_dict(
+            charging_capacity=getattr(engine, "effective_charging_capacity", len(topo.charger_order)),
+            occupied_bays=s.charging_bays,
+        )
+    else:
+        out["topology"] = None
+    return out
