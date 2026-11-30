@@ -505,32 +505,50 @@ export default function ResearchApp() {
             />}
         </> : (
             <main className="wt-welcome">
-                <div className="wt-welcome-graphic" aria-hidden="true">
-                    <div>01<span>Z1</span></div><div>02<span>Z2</span></div><div>03<span>Z3</span></div><div>04<span>Z4</span></div>
-                    <i/><b><Icon name="cube" size={32}/>TEK MÜŞTERİ PAKETİ</b>
+                <div className="wt-welcome-stage" aria-hidden="true">
+                    <div className="wt-welcome-stage-head">
+                        <span><i/>WARETWIN CORE · TEK OTORİTE PYTHON</span>
+                        <b>4 BÖLGE · ORTAK KONVEYÖR</b>
+                    </div>
+                    <div className="wt-welcome-graphic">
+                        <div>01<span>Z1</span><small>Hazırlama</small></div>
+                        <div>02<span>Z2</span><small>Hazırlama</small></div>
+                        <div>03<span>Z3</span><small>Hazırlama</small></div>
+                        <div>04<span>Z4</span><small>Hazırlama</small></div>
+                        <i/>
+                        <b><Icon name="cube" size={22}/>TEK MÜŞTERİ PAKETİ · ATOMİK BİRLEŞTİRME</b>
+                    </div>
+                    <div className="wt-welcome-specs">
+                        <div><span>RAF TOPOLOJİSİ</span><strong>247 Raf</strong></div>
+                        <div><span>KONVEYÖR AĞI</span><strong>523.7 m</strong></div>
+                        <div><span>ROBOT FİLOSU</span><strong>48–64 AMR</strong></div>
+                        <div><span>DOĞRULANMIŞ KOŞU</span><strong>2.830+</strong></div>
+                    </div>
                 </div>
                 <section>
-                    <span className="wt-eyebrow">WARETWIN / BİRLEŞİK 3D ARAŞTIRMA LABORATUVARI</span>
-                    <h1>Farklı bölgeler.<br/>Bütünleşik optimizasyon.</h1>
+                    <span className="wt-welcome-kicker"><i/>WARETWIN / BİRLEŞİK 3D ARAŞTIRMA LABORATUVARI</span>
+                    <h1>Farklı bölgeler.<br/><em>Bütünleşik optimizasyon.</em></h1>
                     <p>Çok bölgeli depolarda Bölge Ajanları, Küresel Koordinatör ve B1–P1 politikalarını gelişmiş endüstriyel 3D depo ortamında gerçek Python simülasyon çekirdeğiyle izleyin. Denklem 1 amaç denetçisi, canlı GWO kurt izi, ajan iletişim akışı, 5-model arena ve 30-tohum bilimsel deney bulguları tek laboratuvarda.</p>
                     <div className="wt-welcome-actions">
-                        <button className="wt-primary" disabled={loading} onClick={openSetup} data-testid="welcome-start-btn">
+                        <button className="wt-primary wt-welcome-cta" disabled={loading} onClick={openSetup} data-testid="welcome-start-btn">
                             {loading ? 'Oturum yükleniyor…' : 'Depo oturumunu hazırla'}<Icon name="arrow"/>
                         </button>
-                        <button onClick={toggleGuide} data-testid="welcome-guide-btn">
-                            <Icon name="check"/>Rehberli akış (12 adım)
-                        </button>
-                        <a className="wt-welcome-link-btn" href="#arena">
-                            <Icon name="play"/>5-Model Arena ↗
-                        </a>
-                        <button onClick={openComparison}>
-                            <Icon name="list"/>Doğrulanmış deney sonuçları
-                        </button>
-                        <a className="wt-welcome-link-btn" href="#models">
-                            <Icon name="layers"/>Modeller ve yönetim mimarisi ↗
-                        </a>
+                        <div className="wt-welcome-subgrid">
+                            <button onClick={toggleGuide} data-testid="welcome-guide-btn">
+                                <Icon name="check"/>Rehberli akış (12 adım)
+                            </button>
+                            <a className="wt-welcome-link-btn" href="#arena">
+                                <Icon name="play"/>5-Model Arena ↗
+                            </a>
+                            <button onClick={openComparison}>
+                                <Icon name="list"/>Doğrulanmış deney sonuçları
+                            </button>
+                            <a className="wt-welcome-link-btn" href="#models">
+                                <Icon name="layers"/>Modeller &amp; yönetim mimarisi ↗
+                            </a>
+                        </div>
                     </div>
-                    <a href="#legacy-warehouse">Ticari / çok katlı uyumluluk görünümü (izole) ↗</a>
+                    <a className="wt-welcome-legacy" href="#legacy-warehouse">Ticari / çok katlı uyumluluk görünümü (izole) ↗</a>
                 </section>
             </main>
         )}

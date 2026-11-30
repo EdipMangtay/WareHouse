@@ -303,7 +303,7 @@ export default function ModelsPage() {
 
                     <div className="mp-model-grid" role="tablist" aria-label="Optimizasyon politikaları">
                         {MODEL_PROFILES.map(model => {
-                            const cell = overallSummary?.[`${model.id}:replanning`];
+                            const cell = overallSummary?.[model.id] ?? overallSummary?.[`${model.id}:replanning`];
                             const spec = catalog?.policy_details?.find(d => d.id === model.id) ?? POLICY_SPECS[model.id];
                             const isSelected = model.id === selectedPolicy;
                             return (

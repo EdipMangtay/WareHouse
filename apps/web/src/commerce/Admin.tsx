@@ -48,13 +48,40 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 
 function ActivityChart({ samples }: { samples: Sample[] }) {
   const max = Math.max(5, ...samples.flatMap(s => [s.active, s.queue]));
-  const points = (key: 'active' | 'queue') => samples.map((s, i) => `${30 + i / Math.max(1, samples.length - 1) * 610},${155 - s[key] / max * 130}`).join(' ');
+  const coord = (i: number, val: number) => ({
+    x: 34 + (i / Math.max(1, samples.length - 1)) * 606,
+    y: 155 - (val / max) * 128,
+  });
+  const points = (key: 'active' | 'queue') =>
+    samples.map((s, i) => {
+      const p = coord(i, s[key]);
+      return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
+    }).join(' ');
+  const areaPoints = (key: 'active' | 'queue') =>
+    `34,155 ${points(key)} 640,155`;
+  const lastActive = samples.length ? coord(samples.length - 1, samples[samples.length - 1].active) : null;
+  const lastQueue = samples.length ? coord(samples.length - 1, samples[samples.length - 1].queue) : null;
+
   return <div className="adm-chart">
     {samples.length < 2 ? <div className="adm-chart-empty">Grafik için canlı ölçümler toplanıyor…</div> : <svg viewBox="0 0 660 190" role="img" aria-label={`Son ${samples.length} ölçüm: ${samples[samples.length - 1]?.active ?? 0} aktif sipariş, ${samples[samples.length - 1]?.queue ?? 0} kuyrukta sipariş`}>
-      {[0, 0.5, 1].map(v => <g key={v}><line x1="30" x2="640" y1={155 - v * 130} y2={155 - v * 130} stroke="#edf0f2" /><text x="0" y={159 - v * 130}>{number(Math.round(max * v))}</text></g>)}
-      <polyline points={points('active')} fill="none" stroke="#1a7964" strokeWidth="3" strokeLinejoin="round" />
-      <polyline points={points('queue')} fill="none" stroke="#e69e4d" strokeWidth="2.5" strokeLinejoin="round" strokeDasharray="5 4" />
-      <text x="30" y="184">{new Date(samples[0].time).toLocaleTimeString('tr-TR')}</text>
+      <defs>
+        <linearGradient id="adm-active-area" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#14b8a6" stopOpacity="0.28" />
+          <stop offset="100%" stopColor="#14b8a6" stopOpacity="0.01" />
+        </linearGradient>
+        <linearGradient id="adm-queue-area" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.16" />
+          <stop offset="100%" stopColor="#f59e0b" stopOpacity="0.0" />
+        </linearGradient>
+      </defs>
+      {[0, 0.5, 1].map(v => <g key={v}><line x1="34" x2="640" y1={155 - v * 128} y2={155 - v * 128} stroke="#e2e8f0" strokeDasharray={v === 0 ? undefined : '4 4'} /><text x="0" y={159 - v * 128}>{number(Math.round(max * v))}</text></g>)}
+      <polygon points={areaPoints('active')} fill="url(#adm-active-area)" />
+      <polygon points={areaPoints('queue')} fill="url(#adm-queue-area)" />
+      <polyline points={points('active')} fill="none" stroke="#0f766e" strokeWidth="2.8" strokeLinejoin="round" strokeLinecap="round" />
+      <polyline points={points('queue')} fill="none" stroke="#d97706" strokeWidth="2.2" strokeLinejoin="round" strokeDasharray="5 4" />
+      {lastActive && <circle cx={lastActive.x} cy={lastActive.y} r="4.5" fill="#0f766e" stroke="#ffffff" strokeWidth="2" />}
+      {lastQueue && <circle cx={lastQueue.x} cy={lastQueue.y} r="3.8" fill="#d97706" stroke="#ffffff" strokeWidth="1.8" />}
+      <text x="34" y="184">{new Date(samples[0].time).toLocaleTimeString('tr-TR')}</text>
       <text x="640" y="184" textAnchor="end">Şimdi</text>
     </svg>}
   </div>;

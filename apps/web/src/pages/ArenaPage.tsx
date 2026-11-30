@@ -46,11 +46,23 @@ const STRESS_PRESETS: Record<string, { label: string; config?: StressConfig }> =
     },
 };
 
+function policyLaneAccent(policy: string, isH3Repair: boolean): string {
+    if (isH3Repair) return '#e11d48';
+    switch (policy) {
+        case 'fifo': return '#64748b';
+        case 'order_aware': return '#0284c7';
+        case 'gwo_conveyor': return '#d97706';
+        case 'local_search': return '#7c3aed';
+        case 'gwo_integrated': return '#0f766e';
+        default: return '#0f766e';
+    }
+}
+
 function robotDotColor(state: string): string {
-    if (state === 'FAILED') return '#e11d48';
-    if (state === 'CHARGING') return '#d97706';
-    if (state === 'IDLE') return '#94a3b8';
-    return '#0f766e';
+    if (state === 'FAILED') return '#fb7185';
+    if (state === 'CHARGING') return '#fbbf24';
+    if (state === 'IDLE') return '#64748b';
+    return '#2dd4bf';
 }
 
 const ArenaWarehouse2D = memo(function ArenaWarehouse2D({
@@ -63,9 +75,9 @@ const ArenaWarehouse2D = memo(function ArenaWarehouse2D({
     beltLength: number;
 }) {
     const svgW = 360;
-    const svgH = 148;
-    const beltY = 92;
-    const beltX0 = 16;
+    const svgH = 152;
+    const beltY = 94;
+    const beltX0 = 14;
     const beltW = 248;
     const safeBeltLen = Math.max(1, beltLength);
     const mapBeltX = (posM: number) => beltX0 + Math.min(1, Math.max(0, posM / safeBeltLen)) * beltW;
@@ -80,6 +92,7 @@ const ArenaWarehouse2D = memo(function ArenaWarehouse2D({
     const consRatio = lane.consolidation.capacity_slots > 0
         ? lane.consolidation.reserved_slots / lane.consolidation.capacity_slots
         : 0;
+    const gridId = `arena-grid-${lane.key.replace(/[^a-zA-Z0-9_-]/g, '')}`;
 
     return (
         <svg
@@ -88,6 +101,14 @@ const ArenaWarehouse2D = memo(function ArenaWarehouse2D({
             role="img"
             aria-label={`${lane.policy_code} 2B depo durumu`}
         >
+            <defs>
+                <pattern id={gridId} width="16" height="16" patternUnits="userSpaceOnUse">
+                    <path d="M 16 0 L 0 0 0 16" fill="none" stroke="rgba(148, 163, 184, 0.08)" strokeWidth="0.7" />
+                </pattern>
+            </defs>
+            <rect x={0} y={0} width={svgW} height={svgH} fill="#0a1522" />
+            <rect x={0} y={0} width={svgW} height={svgH} fill={`url(#${gridId})`} />
+
             {/* 4 Zone Boxes above belt */}
             {zones.map((z, idx) => {
                 const bx = beltX0 + idx * 62;
@@ -103,29 +124,29 @@ const ArenaWarehouse2D = memo(function ArenaWarehouse2D({
                     <g key={z.id}>
                         <rect
                             x={bx}
-                            y={8}
+                            y={9}
                             width={56}
-                            height={64}
-                            rx={6}
-                            fill={za?.backpressure_active ? '#fffbeb' : '#f8fafc'}
-                            stroke={za?.robots_failed ? '#e11d48' : za?.backpressure_active ? '#d97706' : '#cbd5e1'}
+                            height={66}
+                            rx={7}
+                            fill={za?.backpressure_active ? 'rgba(245, 158, 11, 0.12)' : 'rgba(255, 255, 255, 0.04)'}
+                            stroke={za?.robots_failed ? '#fb7185' : za?.backpressure_active ? '#f59e0b' : 'rgba(148, 163, 184, 0.22)'}
                             strokeWidth={1.1}
                         />
-                        <text x={bx + 6} y={20} fontSize={9} fontWeight={700} fill="#0f172a">
+                        <text x={bx + 6} y={21} fontSize={9} fontWeight={700} fill="#f1f5f9">
                             {z.id}
                         </text>
-                        <text x={bx + 50} y={20} fontSize={8} textAnchor="end" fill="#64748b">
+                        <text x={bx + 50} y={21} fontSize={8} textAnchor="end" fill="#94a3b8">
                             {occ}/{cap}
                         </text>
                         {/* Buffer fill bar */}
-                        <rect x={bx + 5} y={25} width={46} height={5} rx={2.5} fill="#e2e8f0" />
+                        <rect x={bx + 5} y={26} width={46} height={4.5} rx={2.25} fill="rgba(148, 163, 184, 0.18)" />
                         <rect
                             x={bx + 5}
-                            y={25}
+                            y={26}
                             width={Math.round(46 * ratio)}
-                            height={5}
-                            rx={2.5}
-                            fill={ratio >= 0.99 ? '#d97706' : '#0f766e'}
+                            height={4.5}
+                            rx={2.25}
+                            fill={ratio >= 0.99 ? '#fbbf24' : '#2dd4bf'}
                         />
                         {/* Live robot positions inside zone */}
                         {zoneRobots.map((r, rIdx) => {
@@ -134,16 +155,20 @@ const ArenaWarehouse2D = memo(function ArenaWarehouse2D({
                             const count = Math.max(1, zoneRobots.length);
                             const stepX = count > 1 ? 38 / (count - 1) : 0;
                             const rx = count === 1 ? bx + 28 : bx + 9 + rIdx * stepX;
-                            const ry = 60 - normDist * 20;
+                            const ry = 62 - normDist * 20;
+                            const color = robotDotColor(r.state);
                             return (
                                 <g key={r.id}>
+                                    {r.state !== 'IDLE' && (
+                                        <circle cx={rx} cy={ry} r={count > 3 ? 6.4 : 7.4} fill={color} opacity={0.22} />
+                                    )}
                                     <circle
                                         cx={rx}
                                         cy={ry}
-                                        r={count > 3 ? 4.2 : 5}
-                                        fill={robotDotColor(r.state)}
-                                        stroke="#ffffff"
-                                        strokeWidth={1.1}
+                                        r={count > 3 ? 3.9 : 4.6}
+                                        fill={color}
+                                        stroke="#0a1522"
+                                        strokeWidth={1.2}
                                     >
                                         <title>{`${r.id}: ${r.state}${r.task_id ? ` (${r.task_id})` : ''}`}</title>
                                     </circle>
@@ -152,13 +177,13 @@ const ArenaWarehouse2D = memo(function ArenaWarehouse2D({
                         })}
                         {/* Ready carriers indicator at zone output */}
                         {readyCount > 0 && (
-                            <text x={bx + 28} y={69} fontSize={7.5} textAnchor="middle" fill="#0f766e" fontWeight={600}>
+                            <text x={bx + 28} y={71} fontSize={7.2} textAnchor="middle" fill="#5eead4" fontWeight={700}>
                                 {readyCount} hazır
                             </text>
                         )}
                         {/* Merge chute connector */}
-                        <line x1={mergeX} y1={72} x2={mergeX} y2={beltY} stroke="#94a3b8" strokeDasharray="2 2" strokeWidth={1} />
-                        <circle cx={mergeX} cy={beltY} r={2.4} fill="#475569" />
+                        <line x1={mergeX} y1={75} x2={mergeX} y2={beltY} stroke="rgba(94, 234, 212, 0.42)" strokeDasharray="2 2" strokeWidth={1.1} />
+                        <circle cx={mergeX} cy={beltY} r={2.4} fill="#5eead4" />
                     </g>
                 );
             })}
@@ -169,87 +194,112 @@ const ArenaWarehouse2D = memo(function ArenaWarehouse2D({
                 y={beltY}
                 width={beltW}
                 height={18}
-                rx={4}
-                fill={lane.belt.stopped ? '#ffe4e6' : '#e2e8f0'}
-                stroke={lane.belt.stopped ? '#e11d48' : '#94a3b8'}
+                rx={5}
+                fill={lane.belt.stopped ? 'rgba(225, 29, 72, 0.24)' : 'rgba(30, 41, 59, 0.92)'}
+                stroke={lane.belt.stopped ? '#fb7185' : 'rgba(94, 234, 212, 0.35)'}
                 strokeWidth={1.2}
             />
-            <text x={beltX0 + 6} y={beltY + 30} fontSize={8} fill={lane.belt.stopped ? '#be123c' : '#64748b'} fontWeight={600}>
+            <line
+                x1={beltX0 + 8}
+                y1={beltY + 9}
+                x2={beltX0 + beltW - 8}
+                y2={beltY + 9}
+                stroke={lane.belt.stopped ? 'rgba(251, 113, 133, 0.45)' : 'rgba(94, 234, 212, 0.24)'}
+                strokeDasharray="6 6"
+                strokeWidth={1}
+            />
+            <text x={beltX0 + 4} y={beltY + 32} fontSize={8} fill={lane.belt.stopped ? '#fda4af' : '#94a3b8'} fontWeight={600}>
                 {lane.belt.stopped
                     ? `KONVEYÖR DURDU (${fmt(lane.belt.restore_at_s)} s)`
-                    : `Konveyör · ${onBeltCarriers.length} taşıyıcı hat üzerinde`}
+                    : `Ortak Konveyör · ${onBeltCarriers.length} taşıyıcı hat üzerinde`}
             </text>
 
             {/* Live Moving Carriers on Belt */}
             {onBeltCarriers.map(car => {
                 const cx = mapBeltX(car.position_m);
+                const xPos = Math.max(beltX0 + 3, Math.min(beltX0 + beltW - 11, cx - 4));
                 return (
-                    <rect
-                        key={car.id}
-                        x={Math.max(beltX0 + 2, Math.min(beltX0 + beltW - 10, cx - 4))}
-                        y={beltY + 4}
-                        width={8}
-                        height={10}
-                        rx={2}
-                        fill="#0f766e"
-                        stroke="#ffffff"
-                        strokeWidth={0.8}
-                    >
-                        <title>{`${car.id} (${car.order_id}) @ ${car.position_m} m`}</title>
-                    </rect>
+                    <g key={car.id}>
+                        <rect
+                            x={xPos - 1.5}
+                            y={beltY + 2.5}
+                            width={11}
+                            height={13}
+                            rx={3}
+                            fill="#2dd4bf"
+                            opacity={0.22}
+                        />
+                        <rect
+                            x={xPos}
+                            y={beltY + 4}
+                            width={8}
+                            height={10}
+                            rx={2}
+                            fill="#5eead4"
+                            stroke="#062a27"
+                            strokeWidth={0.9}
+                        >
+                            <title>{`${car.id} (${car.order_id}) @ ${car.position_m} m`}</title>
+                        </rect>
+                    </g>
                 );
             })}
 
             {/* Consolidation Area Box */}
             <rect
-                x={272}
-                y={8}
-                width={80}
-                height={56}
-                rx={6}
-                fill={consRatio >= 0.99 ? '#fffbeb' : '#f8fafc'}
-                stroke={consRatio >= 0.99 ? '#d97706' : '#cbd5e1'}
+                x={270}
+                y={9}
+                width={82}
+                height={57}
+                rx={7}
+                fill={consRatio >= 0.99 ? 'rgba(245, 158, 11, 0.14)' : 'rgba(255, 255, 255, 0.045)'}
+                stroke={consRatio >= 0.99 ? '#f59e0b' : 'rgba(148, 163, 184, 0.24)'}
                 strokeWidth={1.1}
             />
-            <text x={278} y={20} fontSize={8.5} fontWeight={700} fill="#0f172a">
+            <text x={276} y={21} fontSize={8.5} fontWeight={700} fill="#e2e8f0">
                 Birleştirme
             </text>
-            <text x={278} y={33} fontSize={10} fontWeight={700} fill="#0f766e">
+            <text x={276} y={35} fontSize={11} fontWeight={700} fill="#5eead4">
                 {lane.consolidation.reserved_slots}/{lane.consolidation.capacity_slots}
             </text>
-            <rect x={278} y={39} width={68} height={6} rx={3} fill="#e2e8f0" />
+            <rect x={276} y={41} width={70} height={5} rx={2.5} fill="rgba(148, 163, 184, 0.2)" />
             <rect
-                x={278}
-                y={39}
-                width={Math.round(68 * Math.min(1, consRatio))}
-                height={6}
-                rx={3}
-                fill={consRatio >= 0.99 ? '#d97706' : '#0f766e'}
+                x={276}
+                y={41}
+                width={Math.round(70 * Math.min(1, consRatio))}
+                height={5}
+                rx={2.5}
+                fill={consRatio >= 0.99 ? '#fbbf24' : '#2dd4bf'}
             />
-            <text x={278} y={56} fontSize={7.5} fill="#64748b">
-                {lane.consolidation.active_orders} aktif sip.
+            <text x={276} y={58} fontSize={7.5} fill="#94a3b8">
+                {lane.consolidation.active_orders} aktif sipariş
             </text>
 
             {/* Packing Stations (supports all 1..5 physical PACK-01..05 stations without truncation) */}
             <g>
-                <text x={272} y={78} fontSize={8.5} fontWeight={700} fill="#0f172a">
+                <text x={270} y={80} fontSize={8.5} fontWeight={700} fill="#cbd5e1">
                     Paketleme ({lane.packing.length})
                 </text>
                 {lane.packing.map((p, idx) => {
                     const cols = lane.packing.length > 4 ? 3 : 2;
-                    const cellW = cols === 3 ? 25 : 38;
-                    const gapX = cols === 3 ? 2.5 : 3;
-                    const px = 272 + (idx % cols) * (cellW + gapX);
-                    const py = 84 + Math.floor(idx / cols) * 28;
-                    const fill = p.failed ? '#ffe4e6' : p.order_id ? '#d1fae5' : '#f1f5f9';
-                    const stroke = p.failed ? '#e11d48' : p.order_id ? '#047857' : '#cbd5e1';
+                    const cellW = cols === 3 ? 25.5 : 39;
+                    const gapX = cols === 3 ? 2.5 : 4;
+                    const px = 270 + (idx % cols) * (cellW + gapX);
+                    const py = 86 + Math.floor(idx / cols) * 29;
+                    const fill = p.failed
+                        ? 'rgba(225, 29, 72, 0.22)'
+                        : p.order_id
+                            ? 'rgba(20, 184, 166, 0.2)'
+                            : 'rgba(255, 255, 255, 0.04)';
+                    const stroke = p.failed ? '#fb7185' : p.order_id ? '#2dd4bf' : 'rgba(148, 163, 184, 0.22)';
+                    const labelColor = p.failed ? '#fda4af' : p.order_id ? '#5eead4' : '#94a3b8';
                     return (
                         <g key={p.id}>
-                            <rect x={px} y={py} width={cellW} height={24} rx={4} fill={fill} stroke={stroke} strokeWidth={1} />
-                            <text x={px + cellW / 2} y={py + 11} fontSize={cols === 3 ? 7 : 8} fontWeight={700} textAnchor="middle" fill="#0f172a">
+                            <rect x={px} y={py} width={cellW} height={25} rx={5} fill={fill} stroke={stroke} strokeWidth={1} />
+                            <text x={px + cellW / 2} y={py + 11.5} fontSize={cols === 3 ? 7 : 8} fontWeight={700} textAnchor="middle" fill="#f8fafc">
                                 {p.id}
                             </text>
-                            <text x={px + cellW / 2} y={py + 20} fontSize={cols === 3 ? 6.2 : 6.8} textAnchor="middle" fill="#475569">
+                            <text x={px + cellW / 2} y={py + 21} fontSize={cols === 3 ? 6.2 : 6.8} fontWeight={600} textAnchor="middle" fill={labelColor}>
                                 {p.failed ? 'ARIZA' : p.order_id ? `${fmt(p.remaining_s, 0)}s` : 'BOŞ'}
                             </text>
                         </g>
@@ -431,13 +481,30 @@ export default function ArenaPage() {
             <main className="arena-scroll">
                 {/* Scientific Scope Banner */}
                 <section className="arena-scope-banner" role="note" data-testid="arena-scope-banner">
-                    <div>
-                        <span className="wt-eyebrow">SENKRONİZE CANLI KARŞILAŞTIRMA ARENASI · TEK TOHUM GÖSTERİMİ</span>
-                        <h1>Aynı depo, aynı siparişler, aynı kesintiler — 5 algoritma eş zamanlı.</h1>
+                    <div className="arena-banner-copy">
+                        <span className="arena-kicker"><i/> SENKRONİZE CANLI KARŞILAŞTIRMA ARENASI · TEK TOHUM GÖSTERİMİ</span>
+                        <h1>Aynı depo, aynı siparişler, aynı kesintiler — <em>5 algoritma eş zamanlı.</em></h1>
                         <p>
                             {arena?.statistical_note ??
                                 'Tüm politika şeritleri özdeş senaryo gerçekleşimini, ortak rastgele sayı akışlarını (CRN), fiziksel kuralları ve eş zamanlı enjekte edilen arızaları paylaşır. İstatistiksel olarak geçerli politika sıralaması için 30-tohum toplu deneyini (Rapor & Batch) kullanın.'}
                         </p>
+                    </div>
+                    <div className="arena-banner-pills" aria-hidden="true">
+                        <div>
+                            <small>ADİL KIYAS</small>
+                            <strong>CRN Kilitli</strong>
+                            <span>Özdeş dış olay akışı</span>
+                        </div>
+                        <div>
+                            <small>FİZİK MOTORU</small>
+                            <strong>7 Değişmez</strong>
+                            <span>Tek otorite Python</span>
+                        </div>
+                        <div>
+                            <small>ARAMA BÜTÇESİ</small>
+                            <strong>B = {searchBudget}</strong>
+                            <span>{includeH3 ? '5 politika + H3' : '5 ana politika'}</span>
+                        </div>
                     </div>
                 </section>
 
@@ -623,12 +690,13 @@ export default function ArenaPage() {
                                     <article
                                         key={lane.key}
                                         className={`arena-lane-card wt-surface ${isSelected ? 'selected' : ''} ${lane.policy === 'gwo_integrated' && !isH3Repair ? 'featured' : ''}`}
+                                        style={{ '--lane-accent': policyLaneAccent(lane.policy, isH3Repair) } as React.CSSProperties}
                                         data-testid={`arena-lane-${lane.key}`}
                                     >
                                         <div className="arena-lane-head">
                                             <div>
                                                 <div className="arena-lane-badges">
-                                                    <span className="wt-badge ok">{lane.policy_code}</span>
+                                                    <span className="arena-code-pill">{lane.policy_code}</span>
                                                     <span className="wt-badge">
                                                         {lane.uses_search ? 'Arama tabanlı' : 'Kural tabanlı'}
                                                     </span>
